@@ -1,0 +1,379 @@
+{
+  "g18_kernelcache_decompressed_sha256": "45a04444d76557d9c6ec7beb862d16d3cc72b98ddf48f856d58eaca05715232f",
+  "g18_input_file_sha256": "45a04444d76557d9c6ec7beb862d16d3cc72b98ddf48f856d58eaca05715232f",
+  "g18": {
+    "binary_note": "iPhone18,4 (T8150, d23) 27.0.1 (24A446) official IPSW kernelcache, unslid VAs",
+    "telemetry_switch_func_bti": "0xfffffe0008534fd0",
+    "telemetry_switch_jump_table": "0xfffffe0008536c44",
+    "telemetry_switch_jump_offsets": [
+      "0xc",
+      "0xa0",
+      "0x44",
+      "0x118",
+      "0x158",
+      "0x15e4",
+      "0x15e4",
+      "0x15e4",
+      "0x68",
+      "0xbc",
+      "0x15e4",
+      "0xec",
+      "0x1b8",
+      "0x15e4",
+      "0x198",
+      "0x15e4",
+      "0x28",
+      "0x84"
+    ],
+    "telemetry_switch_vtable_vptr": "0xfffffe0007f26570",
+    "telemetry_switch_vtable_slot_offset": "0x358",
+    "telemetry_switch_metaclass": "AGXArmFirmwareASC",
+    "real_AGXDeviceUserClient_metaclass_global": "0xfffffe000b902440",
+    "real_AGXDeviceUserClient_vptr": "0xfffffe0007f24270",
+    "real_AGXDeviceUserClient_externalMethod_slot_0x540": "0xfffffe0008509fb4",
+    "IOGPUDeviceUserClient_externalMethod_dispatcher": "0xfffffe000a07eaf4",
+    "IOGPUDeviceUserClient_tables": [
+      "0xfffffe000830cf18",
+      "0xfffffe000830d458"
+    ],
+    "selectors": {
+      "6": {
+        "tableA": {
+          "fn": "0xfffffe000a07bfd4",
+          "matched_name": "s_new_command_queue"
+        },
+        "tableB": {
+          "fn": "0xfffffe000a07bfd4",
+          "matched_name": "s_new_command_queue"
+        }
+      },
+      "7": {
+        "tableA": {
+          "fn": "0xfffffe000a07c2d8",
+          "matched_name": "s_delete_command_queue"
+        },
+        "tableB": {
+          "fn": "0xfffffe000a07c2d8",
+          "matched_name": "s_delete_command_queue"
+        }
+      },
+      "8": {
+        "tableA": {
+          "fn": "0xfffffe000a07c36c",
+          "matched_name": "s_new_resource"
+        },
+        "tableB": {
+          "fn": "0xfffffe000a07c36c",
+          "matched_name": "s_new_resource"
+        }
+      },
+      "25": {
+        "tableA": {
+          "fn": "0xfffffe000a07c6fc",
+          "matched_name": "s_submit_command_buffers"
+        },
+        "tableB": {
+          "fn": "0xfffffe000a07c6fc",
+          "matched_name": "s_submit_command_buffers"
+        }
+      }
+    },
+    "AGXArmFirmwareASC_metaclass_global": "0xfffffe000b9028f0"
+  },
+  "a15_agx_sha256": "2cd28a5d86e8f70bd4ad0557f7de4b7388e3625d6c589532ce8f782aed8de850",
+  "a15_io_sha256": "db698802e1f41c6b6168ab8b95c3579415fa4efc7b790f1789760e40230fdc22",
+  "a15": {
+    "AGXDeviceUserClient_vptr": "0xfffffff007c88188",
+    "AGXDeviceUserClient_externalMethod_slot_0x540": "0xfffffff008192ab0",
+    "IOGPUDeviceUserClient_dispatcher": "0xfffffff00990d8f4",
+    "IOGPUDeviceUserClient_tables": [
+      "0xfffffff007fdcbb0",
+      "0xfffffff007fdd0f0"
+    ],
+    "selectors": {
+      "6": {
+        "tableA": {
+          "fn": "0xfffffff00990add4",
+          "matched_name": "s_new_command_queue"
+        },
+        "tableB": {
+          "fn": "0xfffffff00990add4",
+          "matched_name": "s_new_command_queue"
+        }
+      },
+      "7": {
+        "tableA": {
+          "fn": "0xfffffff00990b0d8",
+          "matched_name": "s_delete_command_queue"
+        },
+        "tableB": {
+          "fn": "0xfffffff00990b0d8",
+          "matched_name": "s_delete_command_queue"
+        }
+      },
+      "8": {
+        "tableA": {
+          "fn": "0xfffffff00990b16c",
+          "matched_name": "s_new_resource"
+        },
+        "tableB": {
+          "fn": "0xfffffff00990b16c",
+          "matched_name": "s_new_resource"
+        }
+      },
+      "25": {
+        "tableA": {
+          "fn": "0xfffffff00990b4fc",
+          "matched_name": "s_submit_command_buffers"
+        },
+        "tableB": {
+          "fn": "0xfffffff00990b4fc",
+          "matched_name": "s_submit_command_buffers"
+        }
+      }
+    }
+  },
+  "all_checks_passed": true,
+  "checks_count": 20,
+  "checks": [
+    {
+      "check": "G18_unique_18_entry_switch_table",
+      "pass": true,
+      "detail": {
+        "count": 1,
+        "vas": [
+          "0xfffffe0008536c44"
+        ]
+      }
+    },
+    {
+      "check": "G18_switch_offsets_exact_match_ivan_appendix_b",
+      "pass": true,
+      "detail": {
+        "actual_hex": [
+          "0xc",
+          "0xa0",
+          "0x44",
+          "0x118",
+          "0x158",
+          "0x15e4",
+          "0x15e4",
+          "0x15e4",
+          "0x68",
+          "0xbc",
+          "0x15e4",
+          "0xec",
+          "0x1b8",
+          "0x15e4",
+          "0x198",
+          "0x15e4",
+          "0x28",
+          "0x84"
+        ]
+      }
+    },
+    {
+      "check": "G18_switch_header_ref_found",
+      "pass": true,
+      "detail": {
+        "refs": [
+          "0xfffffe0008535024"
+        ]
+      }
+    },
+    {
+      "check": "G18_switch_function_entry",
+      "pass": true,
+      "detail": {
+        "func_entry_bti": "0xfffffe0008534fd0",
+        "switch_adrp_ea": "0xfffffe0008535024"
+      }
+    },
+    {
+      "check": "G18_switch_bounds_against_0x11",
+      "pass": true,
+      "detail": {}
+    },
+    {
+      "check": "G18_switch_func_unique_vtable_slot",
+      "pass": true,
+      "detail": {
+        "slots": [
+          "0xfffffe0007f268c8"
+        ]
+      }
+    },
+    {
+      "check": "G18_switch_func_class_is_AGXArmFirmwareASC",
+      "pass": true,
+      "detail": {
+        "function_entry": "0xfffffe0008534fd0",
+        "vtable_slot_va": "0xfffffe0007f268c8",
+        "vtable_start_vptr": "0xfffffe0007f26570",
+        "slot_byte_offset": "0x358",
+        "getMetaClass_slot_56_fn": "0xfffffe0008541ee0",
+        "getMetaClass_return": "0xfffffe000b9028f0",
+        "AGXArmFirmwareASC_metaclass_global": "0xfffffe000b9028f0"
+      }
+    },
+    {
+      "check": "G18_AGXDeviceUserClient_superclass_is_IOGPUDeviceUserClient",
+      "pass": true,
+      "detail": {
+        "ag_super_metaclass_global": "0xfffffe000b9d2f38",
+        "io_mc_global": "0xfffffe000b9d2f38"
+      }
+    },
+    {
+      "check": "G18_AGX_externalMethod_special_cases_0x107_and_calls_parent",
+      "pass": true,
+      "detail": {
+        "ag_ext_fn": "0xfffffe0008509fb4",
+        "super_target": "0xfffffe000a07eaf4"
+      }
+    },
+    {
+      "check": "G18_IOGPU_dispatcher_bounds_0x37_stride_0x18_two_tables",
+      "pass": true,
+      "detail": {
+        "dispatcher_va": "0xfffffe000a07eaf4",
+        "tables": [
+          "0xfffffe000830cf18",
+          "0xfffffe000830d458"
+        ]
+      }
+    },
+    {
+      "check": "G18_selector_6_is_s_new_command_queue",
+      "pass": true,
+      "detail": {
+        "tableA": {
+          "fn": "0xfffffe000a07bfd4",
+          "matched_name": "s_new_command_queue"
+        },
+        "tableB": {
+          "fn": "0xfffffe000a07bfd4",
+          "matched_name": "s_new_command_queue"
+        }
+      }
+    },
+    {
+      "check": "G18_selector_7_is_s_delete_command_queue",
+      "pass": true,
+      "detail": {
+        "tableA": {
+          "fn": "0xfffffe000a07c2d8",
+          "matched_name": "s_delete_command_queue"
+        },
+        "tableB": {
+          "fn": "0xfffffe000a07c2d8",
+          "matched_name": "s_delete_command_queue"
+        }
+      }
+    },
+    {
+      "check": "G18_selector_8_is_s_new_resource",
+      "pass": true,
+      "detail": {
+        "tableA": {
+          "fn": "0xfffffe000a07c36c",
+          "matched_name": "s_new_resource"
+        },
+        "tableB": {
+          "fn": "0xfffffe000a07c36c",
+          "matched_name": "s_new_resource"
+        }
+      }
+    },
+    {
+      "check": "G18_selector_25_is_s_submit_command_buffers",
+      "pass": true,
+      "detail": {
+        "tableA": {
+          "fn": "0xfffffe000a07c6fc",
+          "matched_name": "s_submit_command_buffers"
+        },
+        "tableB": {
+          "fn": "0xfffffe000a07c6fc",
+          "matched_name": "s_submit_command_buffers"
+        }
+      }
+    },
+    {
+      "check": "A15_AGXDeviceUserClient_superclass_is_IOGPUDeviceUserClient",
+      "pass": true,
+      "detail": {
+        "ag_sup": "0xfffffff00aee1648",
+        "io_mc_global": "0xfffffff00aee1648"
+      }
+    },
+    {
+      "check": "A15_AGX_externalMethod_forwards_to_IOGPU_device_tables",
+      "pass": true,
+      "detail": {
+        "ag_ext_fn": "0xfffffff008192ab0",
+        "ext_target": "0xfffffff00990d8f4",
+        "tables": [
+          "0xfffffff007fdcbb0",
+          "0xfffffff007fdd0f0"
+        ]
+      }
+    },
+    {
+      "check": "A15_selector_6_is_s_new_command_queue",
+      "pass": true,
+      "detail": {
+        "tableA": {
+          "fn": "0xfffffff00990add4",
+          "matched_name": "s_new_command_queue"
+        },
+        "tableB": {
+          "fn": "0xfffffff00990add4",
+          "matched_name": "s_new_command_queue"
+        }
+      }
+    },
+    {
+      "check": "A15_selector_7_is_s_delete_command_queue",
+      "pass": true,
+      "detail": {
+        "tableA": {
+          "fn": "0xfffffff00990b0d8",
+          "matched_name": "s_delete_command_queue"
+        },
+        "tableB": {
+          "fn": "0xfffffff00990b0d8",
+          "matched_name": "s_delete_command_queue"
+        }
+      }
+    },
+    {
+      "check": "A15_selector_8_is_s_new_resource",
+      "pass": true,
+      "detail": {
+        "tableA": {
+          "fn": "0xfffffff00990b16c",
+          "matched_name": "s_new_resource"
+        },
+        "tableB": {
+          "fn": "0xfffffff00990b16c",
+          "matched_name": "s_new_resource"
+        }
+      }
+    },
+    {
+      "check": "A15_selector_25_is_s_submit_command_buffers",
+      "pass": true,
+      "detail": {
+        "tableA": {
+          "fn": "0xfffffff00990b4fc",
+          "matched_name": "s_submit_command_buffers"
+        },
+        "tableB": {
+          "fn": "0xfffffff00990b4fc",
+          "matched_name": "s_submit_command_buffers"
+        }
+      }
+    }
+  ]
+}
