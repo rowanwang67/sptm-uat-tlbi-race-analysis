@@ -1,5 +1,7 @@
 # 跨组件补丁差异分析：iOS 27.2 Beta 3 SPTM UAT / TLB 失效竞态修复
 
+> **🆕 2026-12-26 静态模型推完与勘误**：新增 [`static_model/UAT_STATIC_MODEL_COMPLETE_27_0.md`](./static_model/UAT_STATIC_MODEL_COMPLETE_27_0.md)。**重要勘误**：旧 `reachability` 文档因端点表起始偏移错位 16B 读错名字配对；b3 实际新增门控核验的 UAT 端点是 **`ep3 UNMAP_TABLE`、`ep7 PREPARE_FW_UNMAP_CONTINUE`、`ep9 UNMAP_CONTINUE`、`ep11 REMOVE_CTX_ID`**（以及非 UAT `RETYPE`），不是 ep2/6/8/10，`REMOVE_CTX_ID` 在 b3 **已加**。同时补齐状态机与锁域（含 48864/48865 全局锁 `qword_AD84E98`）、`IOServiceOpen` `clientType=1`（`IOGPU` 服务）与 56 选择子权限、固件 24B 环到 GXF 33 完整消费链、3 组交错模型与 5 个精确 panic Oracle，附 9/9 PASS 的标准库自证脚本。仍为静态分析，无可用 PoC。
+
 **English writeup: [README.md](README.md)**
 
 > **范围与性质声明（必读）**
@@ -111,7 +113,7 @@
 
 ## 六、下一步待解的核心问题
 
-1. **触发可达性（最关键）**：IvanIVGrozny 排除了 `AGXDeviceUserClient` 那 18 个直调 selector，但 `AGXG14P` 里存在活跃的 **`AGXUAT` 类**（`agxk_uat.cpp` 的 `AGXUAT::queueUnmap`、`allocPageTables`）和内核计数器 `kern.sptm.event_counters.UAT_UNMAP_PROCESSED` / `UAT_UNMAP_MARKED`。说明内核有一条活着的 UAT unmap 通道——需要追 `AGXUAT::queueUnmap` 的上层调用者（显存分配/回收、`IOSurface` 生命周期或 VM 映射释放路径），看普通 App 的 GPU 内存操作能否驱动 SPTM UAT 端点（dispatch table **7** 的 14 个 `SPTM_UAT_ENDPOINT_*` 端点）。
+1. **触发可达性（静态链已闭合，见 `reachability/` 与 `static_model/`）**：`AGXDeviceUserClient`（`IOServiceOpen` 到 `IOGPU` 服务、`clientType=1`）继承 `IOGPUDeviceUserClient` 的选择子 6/7/8/25 可用；AGX 默认走 XNU `IOUAT`（`byte_ADE5928=1`），经 `pmap_iommu_map/unmap/ioctl` 直达 SPTM UAT 端点。窗口内 VA（`0xFFFFFFA0C0000000..0xFFFFFFA17FFFFFFF`）卸载还会触发 `AGXArmFirmwareASC` 24B 环同步与固件 GXF opcode 33 cache flush。剩余工作是在真机验证跨域竞争命中率与非 panic 陈旧状态。
 2. **AGX 27.0 固件里 `H` 的其它写者**：找出 AGX 侧哪些函数写 `H+0x10/+0x11/+0x14` 和 `H+0x18`，确认对端与 SPTM 交错的具体时序序列。
 3. **真机最小验证（Crash Oracle）**：优先在 27.0 真机（M3 iPad Air 优先）或带 SPTM 模拟的研究环境确认运行时 `/chosen/gpu-iouat` 与竞态可触发预言机（如稳定的特定 UAT 状态违规而非随机死机），再谈利用原语。**一切真机测试都有 SPTM panic 重启风险，切勿在主力机上试，切勿升级系统。**
 
