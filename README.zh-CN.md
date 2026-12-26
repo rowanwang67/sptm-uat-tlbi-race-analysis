@@ -1,0 +1,123 @@
+# 跨组件补丁差异分析：iOS 27.2 Beta 3 SPTM UAT / TLB 失效竞态修复
+
+**English writeup: [README.md](README.md)**
+
+> **范围与性质声明（必读）**
+> 本仓库是对 **iOS 27.2 beta 3 (`24B5099f`)** 一次**横跨 SPTM、AGX GPU 固件与设备树（DeviceTree）三端联动**的运行期并发补丁的**跨组件静态补丁差异分析（Patch-Diff Analysis）**。
+>
+> **本仓库不包含可用漏洞利用（Not a working exploit）**，没有提供 PoC 触发代码、内核/SPTM 执行链或已验证的提权原语。该竞态能否被用户态可控触发、并打赢成陈旧 TLB / 越权物理内存访问原语，目前仍是**未证实的开放研究问题**。
+
+---
+
+## 一、核心结论：补丁是三件套联动，而 27.0 上漏洞代码原封不动
+
+27.2 beta 3（`24B5099f`）引入 UAT **Dekker 门闩锁 / Dekker 互斥锁**与 **GMMU TLBI 硬件校验**的修复，并不是只改 SPTM 二进制：
+
+1. **设备树（`DeviceTree.d27ap.im4p`，A15 / D27AP）**
+   对比 27.2 beta 2 (`24B5089g`) 与 beta 3，全树 **344 个解析节点**、除 `device-tree-tag` 和 `time-stamp` 外的**唯一功能性属性变化**，就是 `/device-tree/arm-io/sgx` 新增三行：
+   - `verify-gmmu-tlbis-at-sync = 1`（27.0/b2 缺失，b3 新增为 1）
+   - `gmmu-tlbi-verification-reg = 0x204017038`（新增）
+   - `gmmu-tlbi-verification-bit = 16`（新增）
+
+   这三行就是 SPTM 里 `G+129` 新锁逻辑的开关：`uat_bootstrap_parse_dt` 在 b3 中检查 `verify-gmmu-tlbis-at-sync` 4 字节值赋给 `G+129`；**属性缺失时走 `LABEL_33` 把 `G+129 = 0`**——也就是说，即使只看 b3 二进制，`G+129` 关闭时这套 Dekker 握手块也不会执行。而 27.0/b2 二进制里连这段代码都没编译进去。
+
+2. **SPTM（`sptm.t8110`）**
+   b3 中有 **5 个运行期 UAT 函数**引用了新增字符串 `uat_sync_outer_tlb_sapt_flush`，每个函数增加约 95～153 条指令：TLBI 前后的上下文序号计数、`uat_dekker_gate_lock`（CAS 门闩 + `MSR DAIFSet, #7` 屏蔽中断 + 计数器超时 panic）、在共享内存结构 `H` 的 `+16`/`+17`/`+20` 字节上的 `uat_dekkerlock_lock`（Dekker 退让握手，200,000 tick 超时预算），以及读取 GMMU 校验寄存器指定位做硬件完成检查（失败报 `"Failed to verify TLBI"`）。第 6 个改动大函数是设备树解析器 `uat_bootstrap_parse_dt`。
+
+3. **AGX GPU 固件（`armfw_g14p`）**
+   版本从 `RTKit 3514.40.14` 升到 `3514.40.18`（编译日期 `Sep 13` → `Sep 27`）：`__rtk_mmu_uat_flush_request`、`__rtk_mmu_uat_idle`、`__rtk_mmu_uat_wake` 三个函数**删除了旧的握手收尾序列**（`ctx+0x10` 锁助手调用和 `dmb sy; str wzr,[ctx,#0x14]; strb wzr,[ctx,#0x11]`），并对 MMU 回调上下文参数指针增加 **`AUTDB` 数据指针认证（鉴别码 `0xf41b`）**。
+
+**对 iOS 27.0 (`24A437`) 的意义（三层全部实证未修）：**
+- **SPTM 层**：A15 27.0 里上述 5 个运行期函数加 DT 解析器，与未修的 27.2b2 **地址、指令条数、伪代码（归一化地址后）差异 0 行**。且 A15 27.0 与 27.0.1 的 SPTM 二进制 SHA-256 完全相同（`92f1f932d0a5bc8b…`）。
+- **AGX 固件层**：A15 27.0 的 `a000` 里这三个 UAT 函数的符号跨度 SHA-256 与 b2 **完全相同**（逐字节一致）；M3 27.0 的 `armfw_g15g` 中符号跨度尺寸也是未修的 **328 / 200 / 68 字节**（M3 27.2 正式版变为已修的 **296 / 136 / 48 字节**）。
+- **设备树与字符串层**：27.0/b1/b2 的 SPTM 里 `dekker` 字符串为 0（b3 才为 2），`VIOLATION_UAT` 在四个版本里全为 **36 次**、`sptm_uat_` 全为 **13 次**——**证明 UAT 代码在 27.0 里早已完整存在**。之前把“27.0 没有 `uat_dekker` 字符串”当成“27.0 没有 UAT 代码”是逻辑错误：那是新加的锁的名字，不是 UAT 代码本身。
+
+---
+
+## 二、与公开先行工作的关系（如实署名，不冒领首发）
+
+- **`IvanIVGrozny/iOS27.0.1-SPTM-Research`**（2026-12-24 发表，T8150 / iPhone Air，94 星）：**公开首发**了对这类 UAT Dekker 锁与 GMMU TLBI 校验补丁的刻画，并比我们多分析了私有系统寄存器 `S3_3_C4_C2_1` 与 `hint #62`。原文明确写了**不提供可用漏洞利用**，并报告了一个**阴性可达性结果**：`AGXDeviceUserClient` 的 18 个 `externalMethod` selector 全是功耗/性能采样接口，够不到 UAT 映射变更。我们的分析与之独立收敛到同一竞态方向，并补充了设备树 diff、AGX 固件对端、27.0 同码对照和 iBoot 门控链。
+- **`reyyanbereka2010-dotcom/sptm-dart-diff`**（2026-12-19）：纯文字 T8110 TOCTOU 假说（无代码），其中混入了 27.0 T8110 SPTM 里并不存在的 `allow_pte_remap`/`iommu_read_refcnt` 特征串，只能当参考猜测。
+- **Lars Fröder（@opa334）** 2026-10-17 的公开帖子称：一个独立的软件 SPTM 绕过传闻在 **27.2 beta 3** 被修，且“据说极其邪门（incredibly cursed）、很难用 patch diff 还原”，与 Calif 演示（不使用 SPTM 绕过）无关。**我们没有原始私有 PoC，无法 100% 证明我们定位的这个 UAT 竞态就是那个私有绕过本体**，只能确认它符合时序与“跨域并发、易死机、跨组件难 diff”的特征。
+
+### 我们相对公开先行资料多出来的增量贡献
+1. **设备树铁证**：b2→b3 `d27ap` 全树唯一功能性属性 diff 就是那 3 个键（证明开关在 DT）。
+2. **A15 27.0 同码铁证**：精确用 `__func__` 字符串锚定 + 地址配对，证明 5 个受保护函数在 27.0 与 b2 伪代码 0 差异。
+3. **AGX 固件对端 diff 与 `H` 字节偏移闭环**（见下节）。
+4. **UAT 运行时开启链路**（`uat_is_enabled` + SPTM 启动循环 + iBoot `gpu-iouat` 写入逻辑）：
+   - **`uat_is_enabled()` 反汇编**（A15 27.0 `0xfffffff0270b04d8`，M3 27.0 `sptm.t8122` `0xfffffff0270b11e4`）逻辑一致：全局 DT 根存在 → 查 `/arm-io/sgx`（不存在返回 0）→ 查 `/chosen`（不存在 panic）→ 查 **`gpu-iouat`** 属性（宽度须为 4）：**属性查不到（`w0 != 1`）经 `b.ne` 跳到 `mov w0, #1` 返回 1**；属性存在且 `*value == 0` 经 `cbz` 跳到 `mov w0, #0` 返回 0（脚本已用精确分支目标地址断言验证这两条跳转）。
+   - **谁调用它**：SPTM `__LATE_CONST` 有一张 **9 元素子系统表**（基址 `0xfffffff0270913a0`，每项 32 字节：`+0` enabled 字节、`+8` ops 指针）。`"uat"` 在 **索引 3**（`base + 3*32 + 8 = 0xfffffff027091408`），ops `+8` 指针就是 `uat_is_enabled`（链式 fixup 鉴别码 `0xa51f`）。启动循环（`0xfffffff0270e0f60`）用 `blraa`（`x17=0xa51f`）调它，把返回值写进 `enabled` 字节决定是否初始化 UAT。
+   - **iBoot 27.0 写 `/chosen` 的 `gpu-iouat`**（两边 iBoot 均只有 1 处引用 `gpu-iouat` 字符串）：
+     ```
+     mov w0, #0xa
+     bl  feature_fn            ; 编号 0xa 特性查询
+     tbnz w0, #0, skip         ; bit0=1 -> 跳过不写（UAT 默认开）
+     str wzr, [sp]             ; 值 0（机器码 0xb90003ff，证据 JSON 已验证在 xref 前一条）
+     ... "gpu-iouat" ...
+     bl  set_dt_prop
+     ```
+     - **M3（`iBoot.j607`）**：`feature_fn`（文件偏移 `0x464f4`）前两字为 `0x52800020`（`mov w0, #1`）与 `0xd65f03c0`（`ret`）——**硬编码恒返回 1**，永不写 0，**M3 27.0 UAT 确认开启**。
+     - **A15（`iBoot.d27`）**：`feature_fn`（`0x3fd5c`）读物理地址 **`0x23d2c8510`** 熔丝字掩码 `0xc00000`（第 22、23 位）做 `bics`——只有两位都为 1 才返回 0 并写 `gpu-iouat=0`；熔丝未烧默认 0 时返回 1（默认开）。且苹果**专门给 A15 的 `DeviceTree.d27ap` 加了 UAT 校验键**，若 A15 UAT 在零售机被熔丝全关，给 A15 DT 加 UAT 校验就没有意义——强烈支持 A15 零售机 UAT 活跃（最终可用运行时 DT 读取一锤定音）。
+   - `/arm-io/sgx` 的 `agx-address-space-mgmt-mode = 1` 赋给 `uat_instance->mode`（`G+16`），经 `uat_validation.c` 中 `uat_shared_mode_global_data` / `uat_private_mode_global_data` 断言交叉验证，`mode = 1` 是 **UAT Private Mode（私有模式）**，`mode = 0` 才是 Shared Mode。
+
+---
+
+## 三、共享交接结构 `H` 与为什么竞态“邪门”
+
+`H` 在 27.0 中存于 `G+312`（b3 因 `G` 内部插入 16 字节移到 `G+328`，`G` 指针变量为 `qword_FFFFFFF0270921B8`），初始化时写入：
+- `H+0` 魔数 `0x4B1D000000000002ULL`（**b3 改为 `0x4B1D000000000003ULL`**——这就是之前报告里看到但没解出含义的版本魔数，本质是共享交接协议格式版本号）；
+- `H+24` = `0xFFFF`（当前活跃 `context_id`）；
+- `H+1592 (0x638)` 字节 = 1；
+- 从 `H+32` 开始清零 **65 项 × 24 字节**槽位（每项首 u32 即 `flush_state`）。
+
+**AGX 固件侧偏移与之逐字节吻合**：AGX `uat_idle` 写的 `[x19,#0x638]` 正是 `H+1592`；b2 退出时清掉的 `[x19,#0x14]` 与 `[x19,#0x11]` 正是 `H+20`（状态字）和 `H+17`（对端标志），删掉的助手函数操作的正是 `H+0x10`（己方标志）。
+
+`ttbat_lock` 只锁 SPTM 内部，**锁不住 GPU 固件**。27.0 的 `remove_ctx_id` 在 `TLBI + dsb` 后直接 `context_id = 0xFFFF` 并释放锁，没有与 GPU 固件的跨域互斥，也没有 GMMU 硬件失效确认；一旦 SPTM 多步 `UNMAP_CONTINUE` / `REMOVE_CTX_ID` 与 AGX 固件 UAT `idle/wake/flush` 并发改写共享标志，就可能交错推进。
+
+**为什么“邪门”：**
+1. 竞争双方分属不同特权域/处理器（SPTM GL2 与 GPU RTK 固件），时序受 GPU 电源状态转换影响；
+2. 一旦交错方向不对，立刻触发 SPTM 内部断言（`flush_state` 非零、`TTBAT already contains invalid entries`、`state_guard_release` 或 UAT VIOLATION 枚举）→ **直接 SPTM panic 重启**，不会给你干净的可调试原语；
+3. 补丁开关在 DT、对端在 AGX 固件，只看 SPTM 二进制 diff 很容易误判。
+
+---
+
+## 四、其它组件的全量反编译后 diff（都没找到运行期 SPTM 绕过）
+
+严格遵循“先全量反编译完，再捞改动函数”：
+- **TXM**（b2 1494/1494、b3 1493/1493 函数反编译，0 失败）：仅 1 处真实常数变化 `16→32`，位于 **ML-DSA-87 复合签名验签**路径（`COMPSIG-MLDSA87-RSA3072-PSS-SHA512`），加一对 44 指令 DER/缓冲区解析函数的清理逻辑替换——属签名验签加固，不是 SPTM 页表隔离。
+- **PMP / ANSF / RANS 固件**：只改版本串（`40.14→40.18` / `0.3~39→0.3~493`）及连带字符串地址立即数，业务代码 0 变化。
+- **DART/IOMMU/PM 内核驱动**：`AppleT8110DART`、`AppleSART`、`IODARTFamily`、`ApplePMGR`、`AppleT8110PMGR` 函数哈希 0 变化；`AppleARMPlatform`（2,437 函数全反编译）伪代码 **100% 零差异**；`IOPCIFamily`、`IOSurface` 及 7 个补充小模块（`AppleEffaceableBlockDevice` 等）真实逻辑 0 变化；`AMFI` 只有数字偏移平移。
+- **`IONVMeFamily`**（3,759 函数全反编译，0 指令序列变化）：唯一真逻辑模式是 NVMe admin 命令缓冲区某字段从 `+80` 移到 `+76`（`+12` 是 admin 命令码，另一处拷 `kern.osversion` 给控制器），属 NVMe 管理/休眠版本握手结构微调。
+- **XNU `com.apple.kernel` 整核**（全量反编译：b2 **20,810/20,841**、b3 **20,812/20,843**，失败 31 个有完整汇编兜底）：
+  - 20,767 对同指令序列函数中 20,493 对归一化后完全一致；
+  - 真实逻辑变化主要为：`com.apple.security.cs.debugger` 加入异常端口/线程状态权限判断；`vm_map_remap` 放开选项 `0x100` 并调整 VM entry flags；`vm_object_pl_req_begin/end` 上下溢断言；`IOMemoryDescriptor` 新分支；`kmem_io` 内核保留区从 **1 GB 扩到 6 GB**；`IOStateNotificationListener` 类大小从 **24→32**；以及 Skywalk/TCP/网络栈改动；
+  - **SPTM/pmap 封装本身无改动**（43 个 SPTM/GXF 关键字函数有伪代码差异的 6 个全为行号或符号拼写差异）。
+
+---
+
+## 五、如何复现核验
+
+脚本和证据 JSON 都在仓库里，苹果固件二进制不随仓库分发。IPSW 下载链接见 `evidence/source_samples.json`，提取与验证步骤详见英文主 [`README.md` 第 6 节](README.md#6-how-to-reproduce-and-verify)：
+
+1. 用 `scripts/fetch_ipsw_entries.py "<ipsw_url>" --pattern ... -o <dir>` 直接从苹果 CDN 走 HTTP Range 只下几百 KB 的小包（不用下 11 GB 整包）；
+2. 用 `ipsw img4 im4p extract ... -o ...` 解 SPTM/DT/iBoot，用 `ipsw fw gpu ... -o ...` 提取 AGX 固件 `a000.bin`；
+3. 按 `scripts/verify_uat_claims.py` 文档里的文件名放进一个目录，执行：
+   ```bash
+   python3 scripts/verify_uat_claims.py --corpus /path/to/corpus
+   ```
+   本地实测 **9 项检查全部 PASS（`passed=9 failed=0`）**，任何一项数字被改动或样本不符都会报错退出。
+
+全量反编译与 diff 脚本（`ida_fast_full.py`、`run_decomp_queue.py`、`module_diff.py`、`run_diaphora_diff.py`）也在 `scripts/` 下，可移植到任意目录运行。
+
+## 六、下一步待解的核心问题
+
+1. **触发可达性（最关键）**：IvanIVGrozny 排除了 `AGXDeviceUserClient` 那 18 个直调 selector，但 `AGXG14P` 里存在活跃的 **`AGXUAT` 类**（`agxk_uat.cpp` 的 `AGXUAT::queueUnmap`、`allocPageTables`）和内核计数器 `kern.sptm.event_counters.UAT_UNMAP_PROCESSED` / `UAT_UNMAP_MARKED`。说明内核有一条活着的 UAT unmap 通道——需要追 `AGXUAT::queueUnmap` 的上层调用者（显存分配/回收、`IOSurface` 生命周期或 VM 映射释放路径），看普通 App 的 GPU 内存操作能否驱动 SPTM UAT 端点（dispatch table **7** 的 14 个 `SPTM_UAT_ENDPOINT_*` 端点）。
+2. **AGX 27.0 固件里 `H` 的其它写者**：找出 AGX 侧哪些函数写 `H+0x10/+0x11/+0x14` 和 `H+0x18`，确认对端与 SPTM 交错的具体时序序列。
+3. **真机最小验证（Crash Oracle）**：优先在 27.0 真机（M3 iPad Air 优先）或带 SPTM 模拟的研究环境确认运行时 `/chosen/gpu-iouat` 与竞态可触发预言机（如稳定的特定 UAT 状态违规而非随机死机），再谈利用原语。**一切真机测试都有 SPTM panic 重启风险，切勿在主力机上试，切勿升级系统。**
+
+---
+
+## 七、许可与引用
+
+- 代码采用 MIT License（见 `LICENSE`）；文字报告在署名前提下可自由转载引用。
+- 引用或转载时请同时注明：**IvanIVGrozny 的先行公开分析**（2026-12-24）、`@opa334` 的公开背景说明，以及本仓库的跨组件增量发现。本仓库不含任何苹果版权固件二进制。
