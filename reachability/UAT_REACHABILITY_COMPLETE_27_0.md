@@ -12,17 +12,21 @@
 
 ## 0. 结论速览
 
-普通进程通过 IOKit `IOConnectCallMethod` 在 GPU UserClient 上发起操作，到 **SPTM UAT 4 个被 b3 Dekker 加锁的端点（`MAP_TABLE` ep2、`PREPARE_FW_UNMAP_BEGIN` ep6、`UNMAP_BEGIN` ep8、`SET_CTX_ID` ep10）** 之间的每一跳，现已在 27.0 原生地址上闭合：
+> **【2026-12-26 勘误更新】**：本文早期版本按错位偏移读取 SPTM UAT 端点表（把 `0x...1c0e0` 的 `name` 字段当表头），导致“b3 加锁的是 ep2/6/8/10、ep11 未加锁”的错误结论。现已按真实表结构 **`0xfffffff02701c0d0` 起 `{fn@0, flags@8, name@16}`**（14 项函数内 `sptm_uat_*` 字符串与名字 100% 互证）修正如下。完整状态机、锁域、固件环消费链与 3 组交错模型见新报告 **[`../static_model/UAT_STATIC_MODEL_COMPLETE_27_0.md`](../static_model/UAT_STATIC_MODEL_COMPLETE_27_0.md)**（附纯标准库自证脚本，9/9 PASS）。
 
-1. **`AGXDeviceUserClient` 继承 `IOGPUDeviceUserClient`**，只拦截一个附加选择子 `0x107`（263），其余全部转交父类 `IOGPUDeviceUserClient` 的 **0..55（0x37）号选择子表**。此前公开研究（IvanIVGrozny）所看的“18 个功耗/采样 selector、够不到 UAT 映射”是 AGX 自身附加/局部入口，漏掉了父类继承表中的 `s_new_resource`（**选择子 8**）、`s_new_command_queue`（**6**）、`s_delete_command_queue`（**7**）、资源删除（**9**）与 `s_submit_command_buffers`（**25**）。
-2. **AGX 侧 UAT 路径开关 `byte_FFFFFFF00ADE5928` 默认恒为 1**：由 `AGXAccelerator` 基类构造函数以 `STRH W8(=1)` 唯一写入 `AGXAccelerator+67920` 的字节 0。全 3,222 函数精确指令掩码扫描证明无其他覆写。该值 = 1 时，`AGXSecureGart`/`AGXGartG14` 直接调用 **XNU `IOUnifiedAddressTranslator`（IOUAT）** 的 C 接口。
-3. **四条加锁端点的 XNU 路径各自对应不同锁域**，且 `commitUnmaps()` 在多个入口中**先于锁获取执行**（已在 27.0 `setClientContextID` / `prepareFWUnmap` / `doMap` 中原生确认）：
-   - `MAP_TABLE`（ep 2）：`IOUAT::doMap` → `pmap_iommu_map_internal` → `pmap_iommu_map` → 页表项辅助函数 `sub_367790` → GENTER ep 2（同时在映射过程中跑 ep 4/5 `MAP_BEGIN`/`MAP_CONTINUE`）。
-   - `UNMAP_BEGIN`（ep 8）：`IOUAT::doUnmap` / `queueUnmap` → `IOUAT::commitUnmaps` → `pmap_iommu_unmap_internal` → `pmap_iommu_unmap` → GENTER ep 8（及循环 ep 9 `UNMAP_CONTINUE`）。
-   - `PREPARE_FW_UNMAP_BEGIN`（ep 6）：`AGXSecureGart::unmapFromThisGart` / `unmapWithAddress` → `IOUAT::prepareFWUnmap` → `pmap_iommu_ioctl`（selector `48870`/`0xBEE6`）→ GENTER ep 6/7。注意 `prepareFWUnmap` 也是**先调 `commitUnmaps()` 再拿锁**。
-   - `SET_CTX_ID`（ep 10）：`AGXSecureGart::registerContextID`（context ID 分配器给命令描述符 / Protected Context 分配或更换硬件上下文 ID）→ `IOUAT::setClientContextID` → **先 `commitUnmaps()` 再拿锁** → `pmap_iommu_ioctl`（selector `48864`/`0xBEE0`）→ GENTER ep 10。而 `REMOVE_CTX_ID`（ep 11，`48865`/`0xBEE1`）**在 b3 中没有被加锁**。
+普通进程通过 IOKit `IOConnectCallMethod` 在 GPU UserClient 上发起操作，到 **SPTM UAT 4 个被 b3 加新门控核验块的端点（`UNMAP_TABLE` ep3、`PREPARE_FW_UNMAP_CONTINUE` ep7、`UNMAP_CONTINUE` ep9、`REMOVE_CTX_ID` ep11）** 以及非 UAT 的 **`SPTM_FUNCTIONID_RETYPE`** 之间的调用链，现已在 27.0 原生地址上闭合：
 
-这正好解释了 b3 为什么要同时给 ep2、ep6、ep8、ep10 加 SPTM 内部 Dekker 门闩、并与 AGX 固件 `H+16`/`H+17`/`H+20` 做握手：b3 在 SPTM 层把这些原先来自**不同 XNU 锁域、不同调用时机（含锁外 `commitUnmaps`）**的操作串行化并强制核验 GMMU TLBI 完成位（`verify-gmmu-tlbis-at-sync`）。
+1. **`AGXDeviceUserClient` 继承 `IOGPUDeviceUserClient`**，只拦截一个附加选择子 `0x107`（263），其余全部转交父类 `IOGPUDeviceUserClient` 的 **0..55（0x37）号选择子表**。IvanIVGrozny 看到的 18 分支功耗/采样表实际属于 **`AGXArmFirmwareASC`**，不是 UserClient。选择子 6 `s_new_command_queue`、7 `s_delete_command_queue`、8 `s_new_resource`、25 `s_submit_command_buffers` 在表 A 与表 B（`gpu-restricted` 受限表）中**均未被封锁**，且普通无 `gpu-restricted` entitlement 进程使用完整表 A。打开 `IOGPU` 服务的 `clientType` 已静态确认为 **`1`**（`IOGPU::newUserClient` `0xfffffff009937110`，虚表槽 `+0x468`；`33` 则创建 `IOGPUMemoryInfoUserClient`）。
+2. **AGX 侧 UAT 路径开关 `byte_FFFFFFF00ADE5928` 默认恒为 1**：由 `AGXAccelerator` 基类构造函数以 `STRH W8(=1)` 唯一写入 `AGXAccelerator+67920` 的字节 0，使 `AGXSecureGart`/`AGXGartG14` 默认调用 **XNU `IOUnifiedAddressTranslator`（IOUAT）**。
+3. **四个 b3 新增核验端点的 XNU 路径与锁域**（`commitUnmaps()` 在多个入口中先于 IOUAT 实例锁执行，已原生确认）：
+   - `UNMAP_TABLE`（ep 3，`0xae534`）：经 `IOUAT::commitUnmaps` → `pmap_iommu_unmap_internal` → 页表辅助 `0x3675b4` → GENTER ep 3（注意：它是 4 个 b3 新加核验的端点之一，位于清 `*ttep=0` 后的 `sub_AC080` TLBI 之后）。
+   - `PREPARE_FW_UNMAP_CONTINUE`（ep 7，`0xad5a4`）：`AGXSecureGart::unmapFromThisGart`（仅对 VA 在 **`0xFFFFFFA0C0000000..0xFFFFFFA17FFFFFFF`** 且 `map+88&8==0` 的映射）→ `IOUAT::prepareFWUnmap`（`0x9ae574`）→ `pmap_iommu_ioctl`（`48870`/`0xBEE6`）→ GENTER ep 6（尾部直接调 ep7）与循环 ep 7。
+   - `UNMAP_CONTINUE`（ep 9，`0xac614`）：`IOUAT::doUnmap` / `commitUnmaps` → `pmap_iommu_unmap`（`0x367180`）→ GENTER ep 8/9。AGX 在 `prepareFWUnmap` 返回 true 时还会先向 `AGXArmFirmwareASC` 的 256×24B 环写入 `AGFAMemDescriptorEntry`（槽 `+552` → `insertNewMappingEntry`）并用槽 `+568` `blockForRingEmpty` 等固件消费完；固件侧由 `sub_29230` 消费该环、通过 `GENTER` 发 opcode 33 调 `_rtk_mmu_uat_flush_request` 完成 cache clean 并置 `flush_state=2` 后才推进读指针。
+   - `REMOVE_CTX_ID`（ep 11，`0xabc74`）：`IOUAT::removeClientContextID`（先 `commitUnmaps` 再拿 `IOUAT+40`）→ `pmap_iommu_ioctl`（`48865`/`0xBEE1`）→ GENTER ep 11。
+
+**锁域精确补充（新核实）**：12 个 UAT 端点都先 CAS 抢 `state+26` 门闩（期望态不符即 SPTM panic），且 XNU `pmap_iommu_ioctl` 对 `48864 SET_CTX` 与 `48865 REMOVE_CTX` **额外持有全局锁 `qword_AD84E98`**；因此同一 `state` 或 ep10↔ep11 并发不会安静成功。未被这些锁挡住的是 **SPTM CPU ↔ GPU 固件（RTK drain 线程/事件循环、GXF idle/wake）/ GMMU** 的跨域并发，以及**不进入 `qword_AD84E98` 全局锁的 `prepareFWUnmap`(48870)、`map`/`unmap` 在不同 `IOUAT` 实例/不同 `state_object` 间共享 `H` 全局状态**。
+
+b3 新增块的准确位置是 **上述 TLBI（`sub_AC080` 或 ASID TLBI）+ `dsb` 之后**，做 `G+145` 全局 CAS 门闩 + DAIF 屏蔽 + 检查 `H+1608` 与 GMMU `0x204017038` bit 16（同时置位则 panic `"Failed to verify TLBI"`），由 DT `verify-gmmu-tlbis-at-sync`（b3 DT 才加 `=1`）门控；27.0 无此代码。
 
 ---
 
@@ -171,17 +175,19 @@ UAT ep N 桩入口 = 0xfffffff00aa04f74 + N * 0x40
 |---|---|---|
 | ep 0 `INIT_STATE` | `0xfffffff00a367f1c` (`uat_init`) | 否 |
 | ep 1 `DESTROY_STATE` | `0xfffffff00a3663ac` (ioctl 分发) | 否 |
-| **ep 2 `MAP_TABLE`** | `0xfffffff00a367790`（由 map `0x367ae8` 和 unmap `0x367180` 在跨页表块边界调用） | **是** |
-| ep 3 `UNMAP_TABLE` | `0xfffffff00a3675b4` | 否 |
+| ep 2 `MAP_TABLE` | `0xfffffff00a367790`（由 map `0x367ae8` 和 unmap `0x367180` 在跨页表块边界调用） | **否**（已勘误） |
+| **ep 3 `UNMAP_TABLE`** | `0xfffffff00a3675b4` | **是**（已勘误，位于 `sub_AC080` TLBI 后） |
 | ep 4 `MAP_BEGIN` | `0xfffffff00a367ae8` (`pmap_iommu_map`) | 否 |
 | ep 5 `MAP_CONTINUE` | `0xfffffff00a367ae8` | 否 |
-| **ep 6 `PREPARE_FW_UNMAP_BEGIN`** | `0xfffffff00a3663ac` (ioctl) | **是** |
-| ep 7 `PREPARE_FW_UNMAP_CONTINUE` | `0xfffffff00a3663ac` | 否 |
-| **ep 8 `UNMAP_BEGIN`** | `0xfffffff00a367180` (`pmap_iommu_unmap`) | **是** |
-| ep 9 `UNMAP_CONTINUE` | `0xfffffff00a367180` | 否 |
-| **ep 10 `SET_CTX_ID`** | `0xfffffff00a3663ac` (ioctl selector `0xBEE0`) | **是** |
-| ep 11 `REMOVE_CTX_ID` | `0xfffffff00a3663ac` (ioctl selector `0xBEE1`) | **否（关键非对称）** |
+| ep 6 `PREPARE_FW_UNMAP_BEGIN` | `0xfffffff00a3663ac` (ioctl `48870`) | **否**（尾部直接调 ep7，已勘误） |
+| **ep 7 `PREPARE_FW_UNMAP_CONTINUE`** | `0xfffffff00a3663ac` (ioctl `48870` 循环) | **是**（已勘误） |
+| ep 8 `UNMAP_BEGIN` | `0xfffffff00a367180` (`pmap_iommu_unmap`) | **否**（已勘误） |
+| **ep 9 `UNMAP_CONTINUE`** | `0xfffffff00a367180` | **是**（已勘误，位于阶段 2 TLBI `dsb` 后） |
+| ep 10 `SET_CTX_ID` | `0xfffffff00a3663ac` (ioctl selector `0xBEE0` / `48864`) | **否**（已勘误） |
+| **ep 11 `REMOVE_CTX_ID`** | `0xfffffff00a3663ac` (ioctl selector `0xBEE1` / `48865`) | **是**（已勘误，位于 TLBI `dsb` 后、`H+24` 检查前） |
 | ep 12 `GET_INFO` | `0xfffffff00a36828c`（`loc_AA05274(0..9)` 读取模式/位宽参数） | 否 |
+
+> 非 UAT 分发表中的第 5 个被修改函数：**`SPTM_FUNCTIONID_RETYPE`**（同时挂于 `TXM_TO_SPTM_ENDPOINTID_RETYPE` 别名项），27.0 `0xfffffff0270e8d9c` → b3 `0xfffffff0270e96f8`，在 `sptm_retype` 的 `TLBI ASIDE1OS`/`TLBI ALLE1OS` 后也加了相同的 `G+129` 门控核验块。
 
 补充确认：
 - XNU 的 UAT 模式全局 `qword_FFFFFFF00AD84E88`（`0` = Shared Mode TTBR1，`1` = Private Mode GFX_FW_SHARED_L2）直接来自 **`ep 12 GET_INFO` 子选择 0 的返回值**（`sub_36828C` 中 `loc_AA05274(0)`），即 XNU 的模式跟 SPTM 的模式完全一致。A15 `/arm-io/sgx` 的 `agx-address-space-mgmt-mode = 1` 对应 Private Mode（1），此时 `IOUAT::init` 还会额外创建一个 **firmware 专用 `IOUAT` 实例**（`qword_FFFFFFF00AD97628`），内核与用户侧 IOUAT 实例各自有独立的 `this+40` 锁。
@@ -220,13 +226,13 @@ XNU `setClientContextID`（`0xfffffff00a9ada3c`，73 insns）顺序逐行确认�
 
 ## 5. 为什么这组可达性匹配 b3 的补丁形状（SPTM 绕过候选模型）
 
-b3 的改动不是改 XNU 选择子或禁止某条入口，而是在 **SPTM 与 GPU 固件之间加同步协议**：
-1. SPTM 给 `MAP_TABLE`（ep2）、`PREPARE_FW_UNMAP_BEGIN`（ep6）、`UNMAP_BEGIN`（ep8）、`SET_CTX_ID`（ep10）四个入口加 CAS 门闩 + 中断屏蔽（`DAIFSet #7`）+ Dekker 握手（`H+16`/`H+17`），并在 `verify-gmmu-tlbis-at-sync` 开启时核验 GMMU `0x204017038` bit 16（TLBI 同步确认位）。
-2. AGX 固件 `__rtk_mmu_uat_flush_request` 删掉了旧的 `H+20`/`H+17` 清零助手（原先固件自己直接改交接标志字节），改为统一走受约束的同步路径。
-3. 在 27.0 中：
-   - XNU 多个 `IOUAT` 入口都在**拿自己的锁之前先跑 `commitUnmaps()`**，而 `commitUnmaps` 会调 `pmap_iommu_unmap` 发 `UNMAP_BEGIN`（ep8），跨页表边界还会调 `MAP_TABLE`/`UNMAP_TABLE`（ep2/3）等操作；
-   - 不同线程/队列可以同时处于 `doMap`（`MAP_TABLE`）、`commitUnmaps`（`UNMAP_BEGIN`）、`prepareFWUnmap`（ep6）、`setClientContextID`（锁外 `commitUnmaps` + 锁内 `SET_CTX_ID`）；
-   - `REMOVE_CTX_ID`（ep 11）甚至未被 b3 加锁——`setClientContextID` 更换 ID 时先 `REMOVE` 再 `SET`，与并发 `map`/`unmap`/`prepareFWUnmap` 交错时，27.0 SPTM 端点之间没有跨端点的 Dekker 门闩或 GMMU TLBI 完成位核验。
+b3 的改动不是改 XNU 选择子或禁止某条入口，而是在 **TLBI 完成后补 GMMU 同步核验与跨 CPU 门控**（以下为勘误后的精确版本）：
+1. SPTM b3 给 **`UNMAP_TABLE`（ep3）、`PREPARE_FW_UNMAP_CONTINUE`（ep7）、`UNMAP_CONTINUE`（ep9）、`REMOVE_CTX_ID`（ep11）** 以及 **`RETYPE`** 这 5 个函数，在各自 CPU `TLBI` + `dsb` 之后插入 `G+129` 门控块：`G+145` 全局 CAS 门闩 + `DAIF` 中断屏蔽 + 块内检查 `H+1608` 与 GMMU 寄存器 `0x204017038` bit 16（同时置位则 panic `uat_sync_outer_tlb_sapt_flush: Failed to verify TLBI`）。块受 DT `verify-gmmu-tlbis-at-sync` 门控（b3 DT 设为 1）。
+2. AGX 固件 `__rtk_mmu_uat_flush_request`、`idle`、`wake` 删除了旧的固件单方 `dekkerlock` 与 `H+20`/`H+17` 清零（27.0 中固件虽持 Dekker，但 SPTM 根本不参与，锁对 SPTM 无效），`micro_magic` 从 `...0002` 升至 `...0003`，同步主导权移到 SPTM 的 TLBI 后核验。
+3. 在 27.0 中真正开放的并发面是：
+   - **SPTM ↔ 固件跨域无共同锁**：固件不拿 SPTM 的 `state+26` 门闩、`ttbat_lock`、`IOUAT+40`、XNU `qword_AD84E98` 中的任何一把；固件 `sub_29230` 消费 24B 环并发执行 GXF 33 `_rtk_mmu_uat_flush_request`（且在 `ctx_id != dword_581F8` 时**跳过 `_rtk_cache_clean_invalidate` 但仍把 `flush_state` 置为 `2`、返回 `2` 被 drain 容忍**），与 SPTM ep7 写槽 / ep9 phase 3 检查槽并发交错；
+   - **跨实例/跨状态对象共享 `H` 字段**：`prepareFWUnmap`（48870）与 `map`/`unmap` 不进 `qword_AD84E98` 全局锁，不同 `IOUAT` 实例（含 Private Mode 下固件专用 `IOUAT`）可无共同用户态锁地读写 `H+1592`（`powered_off`）与 `H+24`（固件活跃 ctx，无锁读）；
+   - 同 `state_object` 并发撞端点会被 `state+26` CAS 以 `UAT_STATE_LOCKED` panic 拦下，属于实验冲突噪声而非可利用静默窗口（实验时需区分）。
 
 以上给出的是**具体的、可构造并发调用的系统调用/IOKit 入口集合**（选择子 6/7/8/9/25 与相应 `IOGPUNewResourceArgs` 标志、命令缓冲区 kernel command `UpdateMappings`/SharedEvent），而不只是静态字符串或孤立函数。
 
@@ -234,7 +240,7 @@ b3 的改动不是改 XNU 选择子或禁止某条入口，而是在 **SPTM 与 
 
 ## 6. 仍需在真机 / 后续静态小步确认的点（诚实边界，不夸大）
 
-1. **打开哪个 `IOService` / `userClientType` 对应哪个 UserClient 类**：本报告证明了 `AGXDeviceUserClient`（继承 `IOGPUDeviceUserClient`）与 `IOGPUDeviceUserClient` 两条类路径及其选择子分发逻辑；普通沙盒 App（Metal 运行时本身）会打开 GPU 设备 UserClient，但具体从沙盒 profile 里 `IOServiceOpen` 的服务名（如 `IOGPU` / `AGX` / `AGXAccelerator` 等）与 `userClientType` 值，建议第一步用极小的只读探针在真机枚举（打开连接后调 selector 9 用非法资源 ID，看返回 `kIOReturnBadArgument`/`0xE00002C2` 系错误码而非 `kIOReturnUnsupported` 来确认选择子表已激活，而不触发任何 UAT 修改）。
+1. **`IOServiceOpen` 参数已静态锁定（2026-12-26 更新）**：`IOGPU::newUserClient`（`0xfffffff009937110`，`IOGPU` 主虚表槽字节偏移 `+0x468`，`AGXAcceleratorG14P` 继承此槽）对 **`clientType`（低 16 位）= 1** 分配 `AGXDeviceUserClient`，**= 33** 分配 `IOGPUMemoryInfoUserClient`。建议真机首步用 `IOServiceMatching("IOGPU")` + `IOServiceOpen(..., 1, &conn)` 后调只读选择子 **3**（`0` 输入、`stOut=8`）或 **5**（`stOut=16`）确认表激活（沙盒 profile 编译文本在根文件系统而非 kernelcache，沙盒放行情况以此无害探针实测为准）。
 2. **精确 `IOGPUNewResourceArgs` / 命令队列参数结构**：选择子 8 内联结构输入长度要求 `≥ 0x58`；选择子 6 要求 `≥ 0x408` 且等于 `IOGPU+624` 期望值。构造最小参数包前可先从这 3 个固定偏移读取要求并填合法最小字段，避免入口参数检查直接返回。
 3. **竞态打赢能否转化为可控原语尚未证明**：以上完成的是“**调用链可达 + 并发时序窗口存在 + 端点与锁域一一对应**”。触发 SPTM panic 只是 Oracle（设备会立刻重启，切勿存重要资料）；要变成可控原语（如页表状态错位/陈旧映射残留可控），还需设计非随机 panic 的可观测差分实验。
 4. **M3（`j607ap` / `t8122`）**：已证明 M3 27.0 SPTM 的 UAT 默认开启、端点未加 b3 锁、AGX 固件 `armfw_g15g` 未修；本报告的 XNU `IOGPUFamily`/`kernel_27_0` 通用层在 M3 上同源，但 M3 的 AGX kext（G15 系列，非 `AGXG14P`）尚未单独提取全量反编译核对槽位偏移——如要用 M3 做 PoC，下一步可按相同方法快速核一次 G15 kext 的槽位偏移。
