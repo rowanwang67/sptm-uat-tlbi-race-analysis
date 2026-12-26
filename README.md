@@ -1,2 +1,1295 @@
-# stpm-ura-tlbi-race-analysis
-Cross-component patch-diff analysis of the iOS 27.2b3 SPTM UAT/TLBI race fix (DeviceTree + SPTM + AGX firmware + iBoot). Static analysis only — no working exploit or PoC.
+# iOS 27.2 Beta 3 SPTM 绕过补丁定位：跨组件（SPTM + AGX 固件 + DeviceTree）差异分析
+
+**English summary** → jump to [English Executive Summary](#english-executive-summary) below.
+
+> **状态声明 / Status**: 本文是**跨组件静态补丁差异分析报告（Cross-component static patch-diff analysis）**，定位了 iOS 27.2 beta 3 (`24B5099f`) 一处横跨 SPTM、AGX GPU 固件与设备树的并发竞态修复三件套，并证实其未加锁代码在 iOS 27.0 (`24A437`) 中原样存在（M3 iPad Air 上 UAT 默认开启）。
+> **本仓库/本文不包含可用漏洞利用（Not a working exploit / No PoC included）**：目前未证明从用户态可控触发该竞态、也未证明能赢得提权原语。本文是对补丁位置与机制的定位分析，供社区进一步研究验证。
+>
+> **Prior work credit（先行工作致谢）**：UAT Dekker 锁与 GMMU TLBI 校验修复方向的公开先行刻画属于 [IvanIVGrozny 的 *Anatomy of an SPTM TLB-Invalidation Race Fix*（2026-12-24）](https://github.com/IvanIVGrozny/iOS27.0.1-SPTM-Research)（同样明确声明无可用 PoC）。本文的增量在于补齐 **DeviceTree b2→b3 唯一功能开关 diff、AGX 固件对端代码改动与偏移闭环、A15 27.0 与 b2 同码证明、以及 `uat_is_enabled()` 与 iBoot `/chosen` `gpu-iouat` 运行时开启链路**。背景说明参考 Lars Fröder（@opa334）2026-10-17 关于 27.2b3 修补独立软件 SPTM 绕过的公开帖子。
+
+---
+
+## 一、核心结论：补丁是三件套联动，而 27.0 上漏洞代码原封不动
+
+27.2 beta 3（`24B5099f`）引入 UAT **Dekker 门闩锁 / Dekker 互斥锁**与 **GMMU TLBI 硬件校验**的修复，并不是只改 SPTM 二进制：
+
+1. **设备树（`DeviceTree.d27ap.im4p`，A15 / D27AP）**
+   对比 27.2 beta 2 (`24B5089g`) 与 beta 3，全树 **344 个解析节点**、除 `device-tree-tag` 和 `time-stamp` 外的**唯一功能性属性变化**，就是 `/device-tree/arm-io/sgx` 新增三行：
+   - `verify-gmmu-tlbis-at-sync = 1`（27.0/b2 缺失，b3 新增为 1）
+   - `gmmu-tlbi-verification-reg = 0x204017038`（新增）
+   - `gmmu-tlbi-verification-bit = 16`（新增）
+
+   这三行就是 SPTM 里 `G+129` 新锁逻辑的开关：`uat_bootstrap_parse_dt` 在 b3 中检查 `verify-gmmu-tlbis-at-sync` 4 字节值赋给 `G+129`；**属性缺失时走 `LABEL_33` 把 `G+129 = 0`**——也就是说，即使只看 b3 二进制，`G+129` 关闭时这套 Dekker 握手块也不会执行。而 27.0/b2 二进制里连这段代码都没编译进去。
+
+2. **SPTM（`sptm.t8110`）**
+   b3 中有 **5 个运行期 UAT 函数**引用了新增字符串 `uat_sync_outer_tlb_sapt_flush`，每个函数增加约 95～153 条指令：TLBI 前后的上下文序号计数、`uat_dekker_gate_lock`（CAS 门闩 + `MSR DAIFSet, #7` 屏蔽中断 + 计数器超时 panic）、在共享内存结构 `H` 的 `+16`/`+17`/`+20` 字节上的 `uat_dekkerlock_lock`（Dekker 退让握手，200,000 tick 超时预算），以及读取 GMMU 校验寄存器指定位做硬件完成检查（失败报 `"Failed to verify TLBI"`）。第 6 个改动大函数是设备树解析器 `uat_bootstrap_parse_dt`。
+
+3. **AGX GPU 固件（`armfw_g14p`）**
+   版本从 `RTKit 3514.40.14` 升到 `3514.40.18`（编译日期 `Sep 13` → `Sep 27`）：`__rtk_mmu_uat_flush_request`、`__rtk_mmu_uat_idle`、`__rtk_mmu_uat_wake` 三个函数**删除了旧的握手收尾序列**（`ctx+0x10` 锁助手调用和 `dmb sy; str wzr,[ctx,#0x14]; strb wzr,[ctx,#0x11]`），并对 MMU 回调上下文参数指针增加 **`AUTDB` 数据指针认证（鉴别码 `0xf41b`）**。
+
+**对 iOS 27.0 (`24A437`) 的意义（三层全部实证未修）：**
+- **SPTM 层**：A15 27.0 里上述 5 个运行期函数加 DT 解析器，与未修的 27.2b2 **地址、指令条数、伪代码（归一化地址后）差异 0 行**。且 A15 27.0 与 27.0.1 的 SPTM 二进制 SHA-256 完全相同（`92f1f932d0a5bc8b…`）。
+- **AGX 固件层**：A15 27.0 的 `a000` 里这三个 UAT 函数的符号跨度 SHA-256 与 b2 **完全相同**（逐字节一致）；M3 27.0 的 `armfw_g15g` 中符号跨度尺寸也是未修的 **328 / 200 / 68 字节**（M3 27.2 正式版变为已修的 **296 / 136 / 48 字节**）。
+- **设备树与字符串层**：27.0/b1/b2 的 SPTM 里 `dekker` 字符串为 0（b3 才为 2），`VIOLATION_UAT` 在四个版本里全为 **36 次**、`sptm_uat_` 全为 **13 次**——**证明 UAT 代码在 27.0 里早已完整存在**。之前把“27.0 没有 `uat_dekker` 字符串”当成“27.0 没有 UAT 代码”是逻辑错误：那是新加的锁的名字，不是 UAT 代码本身。
+
+---
+
+## 二、与公开先行工作的关系（如实署名，不冒领首发）
+
+- **`IvanIVGrozny/iOS27.0.1-SPTM-Research`**（2026-12-24 发表，T8150 / iPhone Air，94 星）：**公开首发**了对这类 UAT Dekker 锁与 GMMU TLBI 校验补丁的刻画，并比我们多分析了私有系统寄存器 `S3_3_C4_C2_1` 与 `hint #62`。原文明确写了**不提供可用漏洞利用**，并报告了一个**阴性可达性结果**：`AGXDeviceUserClient` 的 18 个 `externalMethod` selector 全是功耗/性能采样接口，够不到 UAT 映射变更。我们的分析与之独立收敛到同一竞态方向，并补充了设备树 diff、AGX 固件对端、27.0 同码对照和 iBoot 门控链。
+- **`reyyanbereka2010-dotcom/sptm-dart-diff`**（2026-12-19）：纯文字 T8110 TOCTOU 假说（无代码），其中混入了 27.0 T8110 SPTM 里并不存在的 `allow_pte_remap`/`iommu_read_refcnt` 特征串，只能当参考猜测。
+- **Lars Fröder（@opa334）** 2026-10-17 的公开帖子称：一个独立的软件 SPTM 绕过传闻在 **27.2 beta 3** 被修，且“据说极其邪门（incredibly cursed）、很难用 patch diff 还原”，与 Calif 演示（不使用 SPTM 绕过）无关。**我们没有原始私有 PoC，无法 100% 证明我们定位的这个 UAT 竞态就是那个私有绕过本体**，只能确认它符合时序与“跨域并发、易死机、跨组件难 diff”的特征。
+
+### 我们相对公开先行资料多出来的增量贡献
+1. **设备树铁证**：b2→b3 `d27ap` 全树唯一功能性属性 diff 就是那 3 个键（证明开关在 DT）。
+2. **A15 27.0 同码铁证**：精确用 `__func__` 字符串锚定 + 地址配对，证明 5 个受保护函数在 27.0 与 b2 伪代码 0 差异。
+3. **AGX 固件对端 diff 与 `H` 字节偏移闭环**（见下节）。
+4. **UAT 运行时开启链路**（`uat_is_enabled` + SPTM 启动循环 + iBoot `gpu-iouat` 写入逻辑）：
+   - **`uat_is_enabled()` 反汇编**（A15 27.0 `0xfffffff0270b04d8`，M3 27.0 `sptm.t8122` `0xfffffff0270b11e4`）逻辑一致：全局 DT 根存在 → 查 `/arm-io/sgx`（不存在返回 0）→ 查 `/chosen`（不存在 panic）→ 查 **`gpu-iouat`** 属性（宽度须为 4）：**属性查不到（`w0 != 1`）经 `b.ne` 跳到 `mov w0, #1` 返回 1**；属性存在且 `*value == 0` 经 `cbz` 跳到 `mov w0, #0` 返回 0（脚本已用精确分支目标地址断言验证这两条跳转）。
+   - **谁调用它**：SPTM `__LATE_CONST` 有一张 **9 元素子系统表**（基址 `0xfffffff0270913a0`，每项 32 字节：`+0` enabled 字节、`+8` ops 指针）。`"uat"` 在 **索引 3**（`base + 3*32 + 8 = 0xfffffff027091408`），ops `+8` 指针就是 `uat_is_enabled`（链式 fixup 鉴别码 `0xa51f`）。启动循环（`0xfffffff0270e0f60`）用 `blraa`（`x17=0xa51f`）调它，把返回值写进 `enabled` 字节决定是否初始化 UAT。
+   - **iBoot 27.0 写 `/chosen` 的 `gpu-iouat`**（两边 iBoot 均只有 1 处引用 `gpu-iouat` 字符串）：
+     ```
+     mov w0, #0xa
+     bl  feature_fn            ; 编号 0xa 特性查询
+     tbnz w0, #0, skip         ; bit0=1 -> 跳过不写（UAT 默认开）
+     str wzr, [sp]             ; 值 0（机器码 0xb90003ff，证据 JSON 已验证在 xref 前一条）
+     ... "gpu-iouat" ...
+     bl  set_dt_prop
+     ```
+     - **M3（`iBoot.j607`）**：`feature_fn`（文件偏移 `0x464f4`）前两字为 `0x52800020`（`mov w0, #1`）与 `0xd65f03c0`（`ret`）——**硬编码恒返回 1**，永不写 0，**M3 27.0 UAT 确认开启**。
+     - **A15（`iBoot.d27`）**：`feature_fn`（`0x3fd5c`）读物理地址 **`0x23d2c8510`** 熔丝字掩码 `0xc00000`（第 22、23 位）做 `bics`——只有两位都为 1 才返回 0 并写 `gpu-iouat=0`；熔丝未烧默认 0 时返回 1（默认开）。且苹果**专门给 A15 的 `DeviceTree.d27ap` 加了 UAT 校验键**，若 A15 UAT 在零售机被熔丝全关，给 A15 DT 加 UAT 校验就没有意义——强烈支持 A15 零售机 UAT 活跃（最终可用运行时 DT 读取一锤定音）。
+   - `/arm-io/sgx` 的 `agx-address-space-mgmt-mode = 1` 赋给 `uat_instance->mode`（`G+16`），经 `uat_validation.c` 中 `uat_shared_mode_global_data` / `uat_private_mode_global_data` 断言交叉验证，`mode = 1` 是 **UAT Private Mode（私有模式）**，`mode = 0` 才是 Shared Mode。
+
+---
+
+## 三、共享交接结构 `H` 与为什么竞态“邪门”
+
+`H` 在 27.0 中存于 `G+312`（b3 因 `G` 内部插入 16 字节移到 `G+328`，`G` 指针变量为 `qword_FFFFFFF0270921B8`），初始化时写入：
+- `H+0` 魔数 `0x4B1D000000000002ULL`（**b3 改为 `0x4B1D000000000003ULL`**——这就是之前报告里看到但没解出含义的版本魔数，本质是共享交接协议格式版本号）；
+- `H+24` = `0xFFFF`（当前活跃 `context_id`）；
+- `H+1592 (0x638)` 字节 = 1；
+- 从 `H+32` 开始清零 **65 项 × 24 字节**槽位（每项首 u32 即 `flush_state`）。
+
+**AGX 固件侧偏移与之逐字节吻合**：AGX `uat_idle` 写的 `[x19,#0x638]` 正是 `H+1592`；b2 退出时清掉的 `[x19,#0x14]` 与 `[x19,#0x11]` 正是 `H+20`（状态字）和 `H+17`（对端标志），删掉的助手函数操作的正是 `H+0x10`（己方标志）。
+
+`ttbat_lock` 只锁 SPTM 内部，**锁不住 GPU 固件**。27.0 的 `remove_ctx_id` 在 `TLBI + dsb` 后直接 `context_id = 0xFFFF` 并释放锁，没有与 GPU 固件的跨域互斥，也没有 GMMU 硬件失效确认；一旦 SPTM 多步 `UNMAP_CONTINUE` / `REMOVE_CTX_ID` 与 AGX 固件 UAT `idle/wake/flush` 并发改写共享标志，就可能交错推进。
+
+**为什么“邪门”：**
+1. 竞争双方分属不同特权域/处理器（SPTM GL2 与 GPU RTK 固件），时序受 GPU 电源状态转换影响；
+2. 一旦交错方向不对，立刻触发 SPTM 内部断言（`flush_state` 非零、`TTBAT already contains invalid entries`、`state_guard_release` 或 UAT VIOLATION 枚举）→ **直接 SPTM panic 重启**，不会给你干净的可调试原语；
+3. 补丁开关在 DT、对端在 AGX 固件，只看 SPTM 二进制 diff 很容易误判。
+
+---
+
+## 四、其它组件的全量反编译后 diff（都没找到运行期 SPTM 绕过）
+
+严格遵循“先全量反编译完，再捞改动函数”：
+- **TXM**（b2 1494/1494、b3 1493/1493 函数反编译，0 失败）：仅 1 处真实常数变化 `16→32`，位于 **ML-DSA-87 复合签名验签**路径（`COMPSIG-MLDSA87-RSA3072-PSS-SHA512`），加一对 44 指令 DER/缓冲区解析函数的清理逻辑替换——属签名验签加固，不是 SPTM 页表隔离。
+- **PMP / ANSF / RANS 固件**：只改版本串（`40.14→40.18` / `0.3~39→0.3~493`）及连带字符串地址立即数，业务代码 0 变化。
+- **DART/IOMMU/PM 内核驱动**：`AppleT8110DART`、`AppleSART`、`IODARTFamily`、`ApplePMGR`、`AppleT8110PMGR` 函数哈希 0 变化；`AppleARMPlatform`（2,437 函数全反编译）伪代码 **100% 零差异**；`IOPCIFamily`、`IOSurface` 及 7 个补充小模块（`AppleEffaceableBlockDevice` 等）真实逻辑 0 变化；`AMFI` 只有数字偏移平移。
+- **`IONVMeFamily`**（3,759 函数全反编译，0 指令序列变化）：唯一真逻辑模式是 NVMe admin 命令缓冲区某字段从 `+80` 移到 `+76`（`+12` 是 admin 命令码，另一处拷 `kern.osversion` 给控制器），属 NVMe 管理/休眠版本握手结构微调。
+- **XNU `com.apple.kernel` 整核**（全量反编译：b2 **20,810/20,841**、b3 **20,812/20,843**，失败 31 个有完整汇编兜底）：
+  - 20,767 对同指令序列函数中 20,493 对归一化后完全一致；
+  - 真实逻辑变化主要为：`com.apple.security.cs.debugger` 加入异常端口/线程状态权限判断；`vm_map_remap` 放开选项 `0x100` 并调整 VM entry flags；`vm_object_pl_req_begin/end` 上下溢断言；`IOMemoryDescriptor` 新分支；`kmem_io` 内核保留区从 **1 GB 扩到 6 GB**；`IOStateNotificationListener` 类大小从 **24→32**；以及 Skywalk/TCP/网络栈改动；
+  - **SPTM/pmap 封装本身无改动**（43 个 SPTM/GXF 关键字函数有伪代码差异的 6 个全为行号或符号拼写差异）。
+
+---
+
+## 五、如何复现核验
+
+脚本和证据 JSON 都在仓库里，苹果固件二进制不随仓库分发。IPSW 下载链接见 `evidence/source_samples.json`，提取与验证步骤详见英文主 [`README.md` 第 6 节](README.md#6-how-to-reproduce-and-verify)：
+
+1. 用 `scripts/fetch_ipsw_entries.py "<ipsw_url>" --pattern ... -o <dir>` 直接从苹果 CDN 走 HTTP Range 只下几百 KB 的小包（不用下 11 GB 整包）；
+2. 用 `ipsw img4 im4p extract ... -o ...` 解 SPTM/DT/iBoot，用 `ipsw fw gpu ... -o ...` 提取 AGX 固件 `a000.bin`；
+3. 按 `scripts/verify_uat_claims.py` 文档里的文件名放进一个目录，执行：
+   ```bash
+   python3 scripts/verify_uat_claims.py --corpus /path/to/corpus
+   ```
+   本地实测 **9 项检查全部 PASS（`passed=9 failed=0`）**，任何一项数字被改动或样本不符都会报错退出。
+
+全量反编译与 diff 脚本（`ida_fast_full.py`、`run_decomp_queue.py`、`module_diff.py`、`run_diaphora_diff.py`）也在 `scripts/` 下，可移植到任意目录运行。
+
+## 六、下一步待解的核心问题
+
+1. **触发可达性（最关键）**：IvanIVGrozny 排除了 `AGXDeviceUserClient` 那 18 个直调 selector，但 `AGXG14P` 里存在活跃的 **`AGXUAT` 类**（`agxk_uat.cpp` 的 `AGXUAT::queueUnmap`、`allocPageTables`）和内核计数器 `kern.sptm.event_counters.UAT_UNMAP_PROCESSED` / `UAT_UNMAP_MARKED`。说明内核有一条活着的 UAT unmap 通道——需要追 `AGXUAT::queueUnmap` 的上层调用者（显存分配/回收、`IOSurface` 生命周期或 VM 映射释放路径），看普通 App 的 GPU 内存操作能否驱动 SPTM UAT 端点（dispatch table **7** 的 14 个 `SPTM_UAT_ENDPOINT_*` 端点）。
+2. **AGX 27.0 固件里 `H` 的其它写者**：找出 AGX 侧哪些函数写 `H+0x10/+0x11/+0x14` 和 `H+0x18`，确认对端与 SPTM 交错的具体时序序列。
+3. **真机最小验证（Crash Oracle）**：优先在 27.0 真机（M3 iPad Air 优先）或带 SPTM 模拟的研究环境确认运行时 `/chosen/gpu-iouat` 与竞态可触发预言机（如稳定的特定 UAT 状态违规而非随机死机），再谈利用原语。**一切真机测试都有 SPTM panic 重启风险，切勿在主力机上试，切勿升级系统。**
+
+---
+
+## 七、许可与引用
+
+- 代码采用 MIT License（见 `LICENSE`）；文字报告在署名前提下可自由转载引用。
+- 引用或转载时请同时注明：**IvanIVGrozny 的先行公开分析**（2026-12-24）、`@opa334` 的公开背景说明，以及本仓库的跨组件增量发现。本仓库不含任何苹果版权固件二进制。
+
+---
+
+## English Executive Summary
+
+**Title**: Cross-Component Patch Analysis of the iOS 27.2 Beta 3 SPTM UAT / TLB-Invalidation Race Fix  
+**Status**: Static patch localization & mechanism analysis only — **no working exploit or PoC trigger** is included. Credit to IvanIVGrozny for the prior public characterization of the UAT Dekker/TLBI verification fix on T8150 (2026-12-24); our contribution adds the missing cross-component (DeviceTree, AGX firmware, 27.0 same-code, and iBoot/UAT enablement) pieces.
+
+**Three-part fix shipped in iOS 27.2 beta 3 (`24B5099f`):**
+1. **DeviceTree** (`DeviceTree.d27ap.im4p`): full-tree diff of 344 nodes between 27.2b2 (`24B5089g`) and b3 shows the **only functional property change** (besides version/timestamp) is on `/device-tree/arm-io/sgx`: adding `verify-gmmu-tlbis-at-sync = 1`, `gmmu-tlbi-verification-reg = 0x204017038`, and `gmmu-tlbi-verification-bit = 16`. In b3's `uat_bootstrap_parse_dt`, absence of `verify-gmmu-tlbis-at-sync` sets `G+129 = 0` (disabling the new Dekker lock block).
+2. **SPTM** (`sptm.t8110`): 5 runtime UAT functions referencing the new string `uat_sync_outer_tlb_sapt_flush` each gain ~95–153 instructions (`uat_dekker_gate_lock` CAS gate with `DAIFSet` masking and bounded spin; `uat_dekkerlock_lock` Dekker handshake over shared handoff flags `H+16`/`H+17`/`H+20`; and GMMU register-bit drain verification `"Failed to verify TLBI"`). A 6th changed function is `uat_bootstrap_parse_dt` (936→1069 insns).
+3. **AGX GPU firmware** (`armfw_g14p`): `__rtk_mmu_uat_flush_request` / `idle` / `wake` remove the old `ctx+0x10` helper call and trailing `dmb sy; str wzr,[ctx,#0x14]; strb wzr,[ctx,#0x11]` (clearing `H+20` state and `H+17` flag) and add `AUTDB` data-pointer authentication (discriminator `0xf41b`) on a callback context pointer.
+
+**Unpatched in iOS 27.0 (`24A437`) — verified on all three layers:**
+- All 5 guarded UAT functions (and DT parser) are at identical VAs with identical instruction counts and **0 normalized pseudocode diff lines between 27.0 and unpatched 27.2b2** on A15. A15 27.0 and 27.0.1 SPTM are byte-identical (`sha256 92f1f932d0a5bc8b...`). `dekker` string count is `0` in 27.0/b1/b2 and `2` in b3 (`VIOLATION_UAT` = 36 and `sptm_uat_` = 13 in all versions — UAT code is present in 27.0).
+- **AGX firmware**: A15 27.0 `a000` UAT handler spans have **identical SHA-256 to b2**; M3 27.0 (`armfw_g15g`) spans are **328/200/68 B** (unpatched sizes; 27.2 release becomes 296/136/48 B).
+- **Shared handoff struct `H`** (`gfx-shared-region`): header magic `0x4B1D000000000002` in 27.0/b2 (bumped to `...0003` in b3), active `context_id` at `H+24` (`0xFFFF`), per-context `flush_state` 24-byte slots at `H+32` (65 entries), flag byte at `H+0x638` (1592, also written by AGX `uat_idle`), handshake bytes `H+0x10/+0x11/+0x14`. `ttbat_lock` only serializes SPTM internally, not the GPU firmware.
+- **UAT runtime enablement**: `uat_is_enabled()` checks `/arm-io/sgx` exists and reads `gpu-iouat` on `/chosen`; **missing property branches (`b.ne`) to `mov w0,#1` (enabled by default)**; only 4-byte `0` disables it. It sits at index 3 (`"uat"`) of a 9-entry subsystem table (`__LATE_CONST` base `0xfffffff0270913a0`, stride 32B), called by the init loop (`0xfffffff0270e0f60`) via `blraa` with PAC disc `0xa51f` matching the pointer's chained-fixup discriminator. In **iBoot 27.0**, `gpu-iouat` is written to `/chosen` as 0 unless `feature_check(0xa)` returns bit 0 = 1: **M3's feature function is literally `mov w0,#1; ret` (`0x52800020, 0xd65f03c0`) so M3 UAT is enabled by default**; A15 reads fuse word `0x23d2c8510` mask `0xc00000` (`bics`). `/arm-io/sgx` `agx-address-space-mgmt-mode = 1` sets `uat_instance->mode = 1` = UAT **Private Mode** (verified via `uat_validation.c` shared/private mode assertions).
+
+**Five guarded UAT functions on A15 (27.0 vs b2 vs b3):**
+
+| Function anchor | 27.0 VA (insns) | b2 VA (insns) | b3 VA (insns) | 27.0↔b2 diff |
+|---|---|---|---|---|
+| `sptm_uat_remove_ctx_id` | `0xfffffff0270abc74` (224) | `0xfffffff0270abc74` (224) | `0xfffffff0270abc74` (318) | 0 lines |
+| `sptm_uat_unmap_continue` | `0xfffffff0270ac614` (142) | `0xfffffff0270ac614` (142) | `0xfffffff0270ac7b8` (237) | 0 lines |
+| `sptm_uat_prepare_fw_unmap_continue` | `0xfffffff0270ad5a4` (178) | `0xfffffff0270ad5a4` (178) | `0xfffffff0270ad8f0` (272) | 0 lines |
+| TTBR/root getter (refs `uat_state_get_root_table_paddr`) | `0xfffffff0270ae534` (164) | `0xfffffff0270ae534` (164) | `0xfffffff0270aea24` (258) | 0 lines |
+| UAT validation/sync helper (refs `validate_managed_page`) | `0xfffffff0270e8d9c` (557) | `0xfffffff0270e8d9c` (557) | `0xfffffff0270e96f8` (710) | 0 lines |
+| `uat_bootstrap_parse_dt` (DT init parser) | `0xfffffff0270af4d4` (936) | `0xfffffff0270af4d4` (936) | `0xfffffff0270afb68` (1069) | 0 lines |
+
+**Open problem / reachability**: IvanIVGrozny excluded `AGXDeviceUserClient` direct `externalMethod` selectors 0–17 on `AGXG18P` (power/telemetry stubs). However `com.apple.AGXG14P` contains an active `AGXUAT` class (`agxk_uat.cpp`: `AGXUAT::queueUnmap`, `allocPageTables`) and kernel counters `kern.sptm.event_counters.UAT_UNMAP_PROCESSED` / `UAT_UNMAP_MARKED`, suggesting in-kernel GPU memory/IOSurface/VM-teardown paths drive UAT mutations. Tracing callers of `AGXUAT::queueUnmap` to SPTM UAT endpoints (dispatch table **7**, 14 `SPTM_UAT_ENDPOINT_*` endpoints) is the key next step. Other b2→b3 changes (TXM ML-DSA `16→32` parameter; `IONVMeFamily` admin struct `+80→+76`; DART `allow_pte_remap` boot-time property parser; hibernation-only flags) do not appear to be a general runtime SPTM bypass present on 27.0.
+
+---
+
+## Appendix: Machine-generated evidence (JSON)
+
+
+<details>
+<summary><strong>Click to expand: evidence JSON files (generated from real binaries)</strong></summary>
+
+
+**`sptm_strings_timeline.json`**
+
+```json
+{
+  "27_0": {
+    "size": 1196064,
+    "sha256": "92f1f932d0a5bc8b2c47c2b7764f319f9575a04ccb387cc70c3a4d28a2f196e8",
+    "strings": {
+      "VIOLATION_UAT": 36,
+      "sptm_uat_": 13,
+      "dekker": 0,
+      "Dekker": 0,
+      "allow_pte_remap": 0,
+      "relaxed_rw_protections": 0
+    }
+  },
+  "b1": {
+    "size": 1196064,
+    "sha256": "63e81aa3afe503e085100cbf3f6cc261b616bbed02017ca53436eca54ce25321",
+    "strings": {
+      "VIOLATION_UAT": 36,
+      "sptm_uat_": 13,
+      "dekker": 0,
+      "Dekker": 0,
+      "allow_pte_remap": 0,
+      "relaxed_rw_protections": 0
+    }
+  },
+  "b2": {
+    "size": 1196064,
+    "sha256": "6159c6db4fa9e0bf1dd349a761e3606caca8abbc5ec72cedae44780e1a39b4c9",
+    "strings": {
+      "VIOLATION_UAT": 36,
+      "sptm_uat_": 13,
+      "dekker": 0,
+      "Dekker": 0,
+      "allow_pte_remap": 0,
+      "relaxed_rw_protections": 0
+    }
+  },
+  "b3": {
+    "size": 1212448,
+    "sha256": "6286607ca0b2d24e7c4f7b3cc0e3e7382df508250c2d1226f973289056640359",
+    "strings": {
+      "VIOLATION_UAT": 36,
+      "sptm_uat_": 13,
+      "dekker": 2,
+      "Dekker": 2,
+      "allow_pte_remap": 1,
+      "relaxed_rw_protections": 1
+    }
+  },
+  "m3_27_0": {
+    "size": 1212448,
+    "sha256": "057ebf185f43c6eee453f868cee4791a1ae2076497d1bc4bf73c0f837ca0e839",
+    "strings": {
+      "VIOLATION_UAT": 36,
+      "sptm_uat_": 13,
+      "dekker": 0,
+      "Dekker": 0,
+      "allow_pte_remap": 0,
+      "relaxed_rw_protections": 0
+    }
+  }
+}
+```
+
+
+**`guarded_uat_functions_a15.json`**
+
+```json
+[
+  {
+    "name_anchor": "sptm_uat_remove_ctx_id",
+    "sptm_27_0_va": "0xfffffff0270abc74",
+    "sptm_27_0_insns": 224,
+    "sptm_27_2b2_va": "0xfffffff0270abc74",
+    "sptm_27_2b2_insns": 224,
+    "sptm_27_2b3_va": "0xfffffff0270abc74",
+    "sptm_27_2b3_insns": 318,
+    "pseudocode_changed_lines_27_0_vs_27_2b2_addr_normalized": 0
+  },
+  {
+    "name_anchor": "sptm_uat_unmap_continue",
+    "sptm_27_0_va": "0xfffffff0270ac614",
+    "sptm_27_0_insns": 142,
+    "sptm_27_2b2_va": "0xfffffff0270ac614",
+    "sptm_27_2b2_insns": 142,
+    "sptm_27_2b3_va": "0xfffffff0270ac7b8",
+    "sptm_27_2b3_insns": 237,
+    "pseudocode_changed_lines_27_0_vs_27_2b2_addr_normalized": 0
+  },
+  {
+    "name_anchor": "sptm_uat_prepare_fw_unmap_continue",
+    "sptm_27_0_va": "0xfffffff0270ad5a4",
+    "sptm_27_0_insns": 178,
+    "sptm_27_2b2_va": "0xfffffff0270ad5a4",
+    "sptm_27_2b2_insns": 178,
+    "sptm_27_2b3_va": "0xfffffff0270ad8f0",
+    "sptm_27_2b3_insns": 272,
+    "pseudocode_changed_lines_27_0_vs_27_2b2_addr_normalized": 0
+  },
+  {
+    "name_anchor": "UAT TTBR/root-table getter (refs uat_state_get_root_table_paddr assert anchor; 1 of 9 funcs sharing it)",
+    "sptm_27_0_va": "0xfffffff0270ae534",
+    "sptm_27_0_insns": 164,
+    "sptm_27_2b2_va": "0xfffffff0270ae534",
+    "sptm_27_2b2_insns": 164,
+    "sptm_27_2b3_va": "0xfffffff0270aea24",
+    "sptm_27_2b3_insns": 258,
+    "pseudocode_changed_lines_27_0_vs_27_2b2_addr_normalized": 0
+  },
+  {
+    "name_anchor": "UAT validation/sync helper (refs validate_managed_page, sptm_validation.h, sptm_last_phys)",
+    "sptm_27_0_va": "0xfffffff0270e8d9c",
+    "sptm_27_0_insns": 557,
+    "sptm_27_2b2_va": "0xfffffff0270e8d9c",
+    "sptm_27_2b2_insns": 557,
+    "sptm_27_2b3_va": "0xfffffff0270e96f8",
+    "sptm_27_2b3_insns": 710,
+    "pseudocode_changed_lines_27_0_vs_27_2b2_addr_normalized": 0
+  },
+  {
+    "name_anchor": "uat_bootstrap_parse_dt (UAT DT config parser, refs UAT Global, /arm-io/sgx, agx-address-space-mgmt-mode)",
+    "sptm_27_0_va": "0xfffffff0270af4d4",
+    "sptm_27_0_insns": 936,
+    "sptm_27_2b2_va": "0xfffffff0270af4d4",
+    "sptm_27_2b2_insns": 936,
+    "sptm_27_2b3_va": "0xfffffff0270afb68",
+    "sptm_27_2b3_insns": 1069,
+    "pseudocode_changed_lines_27_0_vs_27_2b2_addr_normalized": 0,
+    "note": "DT init parser; adds parsing of verify-gmmu-tlbis-at-sync / gmmu-tlbi-verification-* in b3 (the 5 runtime functions above reference new uat_sync_outer_tlb_sapt_flush in b3)."
+  }
+]
+```
+
+
+**`dt_d27ap_b2_b3_diff.json`**
+
+```json
+{
+  "bytes1_parsed": 254952,
+  "bytes2_parsed": 255080,
+  "nodes1": 344,
+  "nodes2": 344,
+  "diffs": [
+    {
+      "node": "/device-tree",
+      "prop": "device-tree-tag",
+      "change": "prop_diff",
+      "b1": {
+        "str": "EmbeddedDeviceTrees-12661.40.119",
+        "hex": "456d62656464656444657669636554726565732d31323636312e34302e31313900"
+      },
+      "b2": {
+        "str": "EmbeddedDeviceTrees-12661.40.134.0.4",
+        "hex": "456d62656464656444657669636554726565732d31323636312e34302e3133342e302e3400"
+      }
+    },
+    {
+      "node": "/device-tree",
+      "prop": "time-stamp",
+      "change": "prop_diff",
+      "b1": {
+        "str": "Sun Sep 13 19:31:15 PDT 2026",
+        "hex": "53756e205365702031332031393a33313a313520504454203230323600"
+      },
+      "b2": {
+        "str": "Sat Sep 26 02:51:53 PDT 2026",
+        "hex": "536174205365702032362030323a35313a353320504454203230323600"
+      }
+    },
+    {
+      "node": "/device-tree/arm-io/sgx",
+      "prop": "gmmu-tlbi-verification-bit",
+      "change": "prop_diff",
+      "b1": null,
+      "b2": {
+        "u32": 16,
+        "hex": "10000000"
+      }
+    },
+    {
+      "node": "/device-tree/arm-io/sgx",
+      "prop": "gmmu-tlbi-verification-reg",
+      "change": "prop_diff",
+      "b1": null,
+      "b2": {
+        "u64_le": 8657137720,
+        "hex": "3870010402000000"
+      }
+    },
+    {
+      "node": "/device-tree/arm-io/sgx",
+      "prop": "verify-gmmu-tlbis-at-sync",
+      "change": "prop_diff",
+      "b1": null,
+      "b2": {
+        "u32": 1,
+        "hex": "01000000"
+      }
+    }
+  ],
+  "dt_b2_parsed_end_equals_filesize": true,
+  "dt_b3_parsed_end_equals_filesize": true
+}
+```
+
+
+**`agx_uat_firmware_spans.json`**
+
+```json
+{
+  "a15_27_0": {
+    "size": 1039720,
+    "sha256": "92c09d0260bf33d4a8c7cf2c5397e13284a0bb74351b65851417f3eba40280d9",
+    "uat_symbols": {
+      "__rtk_mmu_uat_flush_request": {
+        "va": "0xffffff800004865c",
+        "span_to_next_text_sym_bytes": 328,
+        "span_sha256": "c9020b3326c8fae09a06be9c0d621f267964e026b46949ed8e346e52064da8c4"
+      },
+      "__rtk_mmu_uat_idle": {
+        "va": "0xffffff80000487a4",
+        "span_to_next_text_sym_bytes": 200,
+        "span_sha256": "97ed4607c1a2b6ba2e3949434302567be01c7440a49ddfbbfd49627bdfa06f78"
+      },
+      "__rtk_mmu_uat_wake": {
+        "va": "0xffffff800004886c",
+        "span_to_next_text_sym_bytes": 68,
+        "span_sha256": "728f7f984064aa7d6a71626d23ac18daaf794783f88642a624bda4491ae63026"
+      },
+      "_flush_through_idle_before_wake": {
+        "byte_len": 528,
+        "sha256": "2c996f62d9cc0bdc8dbe45e3949d943043273a6dd24856fb5654ba5f2a09781d",
+        "raw_bytes_hex_sha256_only": true
+      }
+    }
+  },
+  "a15_b2": {
+    "size": 1039720,
+    "sha256": "2b4bc7047df72b4dca9c6e41420c9d91888969813b0053f3e3286174780aa05f",
+    "uat_symbols": {
+      "__rtk_mmu_uat_flush_request": {
+        "va": "0xffffff800004865c",
+        "span_to_next_text_sym_bytes": 328,
+        "span_sha256": "c9020b3326c8fae09a06be9c0d621f267964e026b46949ed8e346e52064da8c4"
+      },
+      "__rtk_mmu_uat_idle": {
+        "va": "0xffffff80000487a4",
+        "span_to_next_text_sym_bytes": 200,
+        "span_sha256": "97ed4607c1a2b6ba2e3949434302567be01c7440a49ddfbbfd49627bdfa06f78"
+      },
+      "__rtk_mmu_uat_wake": {
+        "va": "0xffffff800004886c",
+        "span_to_next_text_sym_bytes": 68,
+        "span_sha256": "728f7f984064aa7d6a71626d23ac18daaf794783f88642a624bda4491ae63026"
+      },
+      "_flush_through_idle_before_wake": {
+        "byte_len": 528,
+        "sha256": "2c996f62d9cc0bdc8dbe45e3949d943043273a6dd24856fb5654ba5f2a09781d",
+        "raw_bytes_hex_sha256_only": true
+      }
+    }
+  },
+  "a15_b3": {
+    "size": 1039720,
+    "sha256": "ebb461ece91943c4902d3bf870b08d9decb23a470332e0c1eec1eeb32437e1eb",
+    "uat_symbols": {
+      "__rtk_mmu_uat_flush_request": {
+        "va": "0xffffff800004865c",
+        "span_to_next_text_sym_bytes": 296,
+        "span_sha256": "7ea75b1f347d20efdc391d04b5a922c00f5816b9816016ec894d17edaa15638c"
+      },
+      "__rtk_mmu_uat_idle": {
+        "va": "0xffffff8000048784",
+        "span_to_next_text_sym_bytes": 136,
+        "span_sha256": "e207f2d3c4ec2128af94f48305bcfbe087ecee7c64b52afc46225535a931dbea"
+      },
+      "__rtk_mmu_uat_wake": {
+        "va": "0xffffff800004880c",
+        "span_to_next_text_sym_bytes": 48,
+        "span_sha256": "eb1b6919e28ed2ba59e052a68d95309a091040782015ba70ab0e43586e535e79"
+      },
+      "_flush_through_idle_before_wake": {
+        "byte_len": 432,
+        "sha256": "c6aad377e8de047965b91128baea15061b63f3baef493b96fb4ee6680d4dd12e",
+        "raw_bytes_hex_sha256_only": true
+      }
+    }
+  },
+  "m3_27_0": {
+    "size": 1170832,
+    "sha256": "ffbca37c03a7afff1663722b1b3942aea2f64113f29b4d4f670f6ff3d7970a10",
+    "uat_symbols": {
+      "__rtk_mmu_uat_flush_request": {
+        "va": "0xfffffc000005065c",
+        "span_to_next_text_sym_bytes": 328,
+        "span_sha256": "c9020b3326c8fae09a06be9c0d621f267964e026b46949ed8e346e52064da8c4"
+      },
+      "__rtk_mmu_uat_idle": {
+        "va": "0xfffffc00000507a4",
+        "span_to_next_text_sym_bytes": 200,
+        "span_sha256": "97ed4607c1a2b6ba2e3949434302567be01c7440a49ddfbbfd49627bdfa06f78"
+      },
+      "__rtk_mmu_uat_wake": {
+        "va": "0xfffffc000005086c",
+        "span_to_next_text_sym_bytes": 68,
+        "span_sha256": "728f7f984064aa7d6a71626d23ac18daaf794783f88642a624bda4491ae63026"
+      },
+      "_flush_through_idle_before_wake": {
+        "byte_len": 528,
+        "sha256": "2c996f62d9cc0bdc8dbe45e3949d943043273a6dd24856fb5654ba5f2a09781d",
+        "raw_bytes_hex_sha256_only": true
+      }
+    }
+  },
+  "m3_27_2": {
+    "size": 1170832,
+    "sha256": "5590b0193a1f5ec49b2181cfe257b9b6d12ed459d661dc980ff0690024b37230",
+    "uat_symbols": {
+      "__rtk_mmu_uat_flush_request": {
+        "va": "0xfffffc000005065c",
+        "span_to_next_text_sym_bytes": 296,
+        "span_sha256": "7ea75b1f347d20efdc391d04b5a922c00f5816b9816016ec894d17edaa15638c"
+      },
+      "__rtk_mmu_uat_idle": {
+        "va": "0xfffffc0000050784",
+        "span_to_next_text_sym_bytes": 136,
+        "span_sha256": "e207f2d3c4ec2128af94f48305bcfbe087ecee7c64b52afc46225535a931dbea"
+      },
+      "__rtk_mmu_uat_wake": {
+        "va": "0xfffffc000005080c",
+        "span_to_next_text_sym_bytes": 48,
+        "span_sha256": "eb1b6919e28ed2ba59e052a68d95309a091040782015ba70ab0e43586e535e79"
+      },
+      "_flush_through_idle_before_wake": {
+        "byte_len": 432,
+        "sha256": "c6aad377e8de047965b91128baea15061b63f3baef493b96fb4ee6680d4dd12e",
+        "raw_bytes_hex_sha256_only": true
+      }
+    }
+  },
+  "compare_a15_27_0_vs_b2_flush_region_512B_equal": true
+}
+```
+
+
+**`sptm_uat_is_enabled_disasm_checks.json`**
+
+```json
+{
+  "27_0": {
+    "func_va": "0xfffffff0270b04d8",
+    "mov_w0_1_rel_off": "0xa8",
+    "mov_w0_0_rel_off": "0xb0",
+    "bne_to_mov1_branch_verified": true,
+    "cbz_to_mov0_branch_verified": true,
+    "uat_is_enabled_string_xref_vas": [
+      "0xfffffff0270b059c",
+      "0xfffffff0270b05b4",
+      "0xfffffff0270b05d0"
+    ]
+  },
+  "b3": {
+    "func_va": "0xfffffff0270b0da4",
+    "mov_w0_1_rel_off": "0xa8",
+    "mov_w0_0_rel_off": "0xb0",
+    "bne_to_mov1_branch_verified": true,
+    "cbz_to_mov0_branch_verified": true,
+    "uat_is_enabled_string_xref_vas": [
+      "0xfffffff0270b0e68",
+      "0xfffffff0270b0e80",
+      "0xfffffff0270b0e9c"
+    ]
+  },
+  "m3_27_0": {
+    "func_va": "0xfffffff0270b11e4",
+    "mov_w0_1_rel_off": "0xa8",
+    "mov_w0_0_rel_off": "0xb0",
+    "bne_to_mov1_branch_verified": true,
+    "cbz_to_mov0_branch_verified": true,
+    "uat_is_enabled_string_xref_vas": [
+      "0xfffffff0270b12a8",
+      "0xfffffff0270b12c0",
+      "0xfffffff0270b12dc"
+    ]
+  }
+}
+```
+
+
+**`iboot_gpu_iouat_write_checks.json`**
+
+```json
+{
+  "a15_27_0": {
+    "str_off": "0x1a50d2",
+    "xref_off": "0x29d50",
+    "feature_call_target_off": "0x3fd5c",
+    "feature_fn_first_two_words_hex_le": [
+      "0xd290a189",
+      "0xf2a7a589"
+    ],
+    "word_at_xref_minus_4_hex": "0xb90003ff",
+    "tbnz_off": "0x29d18"
+  },
+  "m3_27_0": {
+    "str_off": "0x1dce52",
+    "xref_off": "0x2dbd8",
+    "feature_call_target_off": "0x464f4",
+    "feature_fn_first_two_words_hex_le": [
+      "0x52800020",
+      "0xd65f03c0"
+    ],
+    "word_at_xref_minus_4_hex": "0xb90003ff",
+    "tbnz_off": "0x2dba0"
+  }
+}
+```
+
+
+**`source_samples.json`**
+
+```json
+{
+  "ipsw_sources": {
+    "iPhone14,7_27.0_24A437_Restore.ipsw": "https://updates.cdn-apple.com/2026FallFCS/e4a67306-78fb-47a5-9c47-0f467c62caf4/iPhone14,7_27.0_24A437_Restore.ipsw",
+    "iPhone14,7_27.0.1_24A446_Restore.ipsw": "https://updates.cdn-apple.com/2026FallFCS/b2b657db-7f4c-42ab-8937-9138a3a23362/iPhone14,7_27.0.1_24A446_Restore.ipsw",
+    "iPhone14,7_27.2beta1_24B5084k_Restore.ipsw": "https://updates.cdn-apple.com/2026FallSeed/21b76df0-ae20-419b-8dfd-555050616e58/iPhone14,7_27.2_24B5084k_Restore.ipsw",
+    "iPhone14,7_27.2beta2_24B5089g_Restore.ipsw": "https://updates.cdn-apple.com/2026FallSeed/a974446d-09ff-43d0-99ea-1c562cf9e513/iPhone14,7_27.2_24B5089g_Restore.ipsw",
+    "iPhone14,7_27.2beta3_24B5099f_Restore.ipsw": "https://updates.cdn-apple.com/2026FallSeed/6588e6ca-43c3-40b8-b16a-237d068a33f9/iPhone14,7_27.2_24B5099f_Restore.ipsw",
+    "iPad15,3_iPad15,4_iPad15,5_iPad15,6_27.0_24A437_Restore.ipsw": "https://updates.cdn-apple.com/2026FallFCS/0b0970ac-f84c-4323-82ab-f153c69c89b7/iPad15,3,iPad15,4,iPad15,5,iPad15,6_27.0_24A437_Restore.ipsw",
+    "iPad15,3_M3_iPadAir_27.2_24B119_Restore.ipsw": "https://updates.cdn-apple.com/2026FallFCS/e9922d41-a093-496f-86f4-b73e161b1c2b/iPad15,3,iPad15,4,iPad15,5,iPad15,6_27.2_24B119_Restore.ipsw"
+  },
+  "note": "Download via scripts/fetch_ipsw_entries.py (HTTP Range ZIP64 partial fetch, no need to download 11GB IPSW). Apple firmware binaries are not redistributed here."
+}
+```
+
+
+</details>
+
+
+<details>
+<summary><strong>Click to expand: standalone verification scripts (Python 3 stdlib, read-only)</strong></summary>
+
+Save the two files below in the same folder and run `python3 verify_uat_claims.py --corpus <dir>` on extracted IPSW entries (`ipsw img4 im4p extract ... -o ...` for IM4P and DeviceTree payloads; `ipsw fw gpu ... -o ...` for AGX `a000.bin`; filenames expected by the script are in its docstring).
+
+**`dt_tool.py`**
+
+```python
+#!/usr/bin/env python3
+"""Minimal parser and differ for Apple iBoot binary DeviceTree (IMG4-unwrapped DT) blobs.
+
+Format (verified byte-exact on D27AP and J607AP DeviceTree IM4P payloads):
+  Node:  uint32_le property_count, uint32_le child_count
+  Prop:  char name[32] (NUL-padded), uint32_le length_flags (length = raw & 0x7fffffff),
+         uint8 value[length], padded with zeros to 4-byte alignment
+  Children follow recursively immediately after all properties.
+
+CLI:
+  python3 dt_tool.py path1.dt path2.dt      # diff two DeviceTrees
+  python3 dt_tool.py path1.dt --find sgx    # list nodes whose name contains 'sgx'
+"""
+import json
+import struct
+import sys
+
+
+def align4(x):
+    return (x + 3) & ~3
+
+
+def parse_apple_dt(buf, offset=0):
+    def parse_node(pos):
+        np, nc = struct.unpack_from('<II', buf, pos)
+        pos += 8
+        if np > 4096 or nc > 4096:
+            raise ValueError(f"Implausible node header (np={np}, nc={nc}) at offset {pos - 8:#x}")
+        props = {}
+        for _ in range(np):
+            name = buf[pos:pos + 32].split(b'\0')[0].decode('latin1')
+            pos += 32
+            raw_len = struct.unpack_from('<I', buf, pos)[0]
+            pos += 4
+            length = raw_len & 0x7FFFFFFF
+            if pos + length > len(buf):
+                raise ValueError(f"Property {name} overruns buffer at {pos:#x}")
+            props[name] = buf[pos:pos + length]
+            pos += align4(length)
+        children = []
+        for _ in range(nc):
+            child, pos = parse_node(pos)
+            children.append(child)
+        nm = props.get('name', b'').split(b'\0')[0].decode('latin1')
+        return (nm, props, children), pos
+
+    root, end = parse_node(offset)
+    return root, end
+
+
+def flatten_tree(root):
+    out = {}
+
+    def walk(n, path=''):
+        nm = n[0] or '?'
+        p = f"{path}/{nm}"
+        out[p] = {k: v for k, v in n[1].items() if k != 'name'}
+        for c in n[2]:
+            walk(c, p)
+    walk(root)
+    return out
+
+
+def fmt_val(v):
+    if v is None:
+        return None
+    if len(v) == 4:
+        return {'u32': struct.unpack('<I', v)[0], 'hex': v.hex()}
+    if len(v) == 8:
+        return {'u64_le': struct.unpack('<Q', v)[0], 'hex': v.hex()}
+    if v.endswith(b'\0'):
+        return {'str': v[:-1].decode('latin1', errors='replace'), 'hex': v.hex()}
+    return {'hex': v.hex()}
+
+
+def diff_trees(buf1, buf2):
+    r1, e1 = parse_apple_dt(buf1)
+    r2, e2 = parse_apple_dt(buf2)
+    f1 = flatten_tree(r1)
+    f2 = flatten_tree(r2)
+    diffs = []
+    for p in sorted(set(f1) | set(f2)):
+        if p not in f1:
+            diffs.append({'node': p, 'change': 'node_added'})
+            continue
+        if p not in f2:
+            diffs.append({'node': p, 'change': 'node_removed'})
+            continue
+        for k in sorted(set(f1[p]) | set(f2[p])):
+            if f1[p].get(k) != f2[p].get(k):
+                diffs.append({
+                    'node': p, 'prop': k, 'change': 'prop_diff',
+                    'b1': fmt_val(f1[p].get(k)), 'b2': fmt_val(f2[p].get(k)),
+                })
+    return {'bytes1_parsed': e1, 'bytes2_parsed': e2, 'nodes1': len(f1), 'nodes2': len(f2), 'diffs': diffs}
+
+
+if __name__ == '__main__':
+    if len(sys.argv) < 2:
+        print(__doc__)
+        sys.exit(2)
+    d1 = open(sys.argv[1], 'rb').read()
+    if len(sys.argv) >= 3 and sys.argv[2] == '--find':
+        root, end = parse_apple_dt(d1)
+        assert end == len(d1), (end, len(d1))
+        term = sys.argv[3].lower() if len(sys.argv) > 3 else ''
+        f = flatten_tree(root)
+        for p, props in sorted(f.items()):
+            if term in p.lower():
+                print(p, {k: fmt_val(v) for k, v in props.items() if k != 'reg'})
+    elif len(sys.argv) >= 3:
+        d2 = open(sys.argv[2], 'rb').read()
+        print(json.dumps(diff_trees(d1, d2), indent=2, ensure_ascii=False))
+    else:
+        print(__doc__)
+
+```
+
+**`verify_uat_claims.py`**
+
+```python
+#!/usr/bin/env python3
+"""Read-only reproducibility verifier for the cross-component SPTM UAT patch analysis.
+
+Recomputes every number in evidence/*.json from your own extracted IPSW corpus
+(Apple firmware binaries are NOT redistributed in this repository).
+
+Usage:
+  # Minimal check (A15 SPTM versions + b2/b3 DeviceTree payloads):
+  python3 scripts/verify_uat_claims.py --corpus /path/to/corpus
+
+  # With --write-evidence (maintainer mode) it regenerates evidence/*.json from a corpus.
+Corpus layout under --corpus (download via scripts/fetch_ipsw_entries.py and extract):
+  sptm_27_0.macho        sptm.t8110.release from iPhone14,7 27.0 (24A437)
+  sptm_b1.macho          sptm.t8110.release from iPhone14,7 27.2 beta 1 (24B5084k)
+  sptm_b2.macho          sptm.t8110.release from iPhone14,7 27.2 beta 2 (24B5089g)
+  sptm_b3.macho          sptm.t8110.release from iPhone14,7 27.2 beta 3 (24B5099f)
+  sptm_m3_27_0.macho     sptm.t8122.release from M3 iPad Air 27.0 (24A437)
+  dt_b2.payload          Firmware/all_flash/DeviceTree.d27ap.im4p payload (b2 24B5089g)
+  dt_b3.payload          Firmware/all_flash/DeviceTree.d27ap.im4p payload (b3 24B5099f)
+  iboot_a15_27_0.bin     iBoot.d27 RELEASE payload (raw ARM64 image) (27.0)
+  iboot_m3_27_0.bin      iBoot.j607 RELEASE payload (raw ARM64 image) (27.0)
+
+  agx_a15_27_0_a000.bin  a000.bin dumped from armfw_g14p (27.0) via `ipsw fw gpu`
+  agx_a15_b2_a000.bin    a000.bin from armfw_g14p (27.2b2)
+  agx_a15_b3_a000.bin    a000.bin from armfw_g14p (27.2b3)
+  agx_m3_27_0_a000.bin   a000.bin from armfw_g15g (27.0) via `ipsw fw gpu`
+  agx_m3_27_2_a000.bin   a000.bin from armfw_g15g (27.2 release 24B119)
+"""
+import argparse
+import hashlib
+import json
+import os
+import struct
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from dt_tool import parse_apple_dt, flatten_tree, fmt_val, diff_trees  # noqa: E402
+
+
+def sha256(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def macho_segments_and_syms(d):
+    if struct.unpack_from('<I', d, 0)[0] != 0xFEEDFACF:
+        raise ValueError('Not a 64-bit Mach-O')
+    ncmds = struct.unpack_from('<I', d, 16)[0]
+    off = 32
+    segs = []
+    syms = []
+    for _ in range(ncmds):
+        cmd, csz = struct.unpack_from('<II', d, off)
+        if cmd == 0x19:  # LC_SEGMENT_64
+            sg = d[off + 8:off + 24].rstrip(b'\0').decode('latin1')
+            va, vs, fo, fs = struct.unpack_from('<QQQQ', d, off + 24)
+            segs.append((sg, va, vs, fo, fs))
+        elif cmd == 2:  # LC_SYMTAB
+            symoff, nsyms, stroff, strsize = struct.unpack_from('<IIII', d, off + 8)
+            for i in range(nsyms):
+                no, nt, ns, nd = struct.unpack_from('<IBBH', d, symoff + i * 16)
+                val = struct.unpack_from('<Q', d, symoff + i * 16 + 8)[0]
+                nm = ''
+                if no < strsize:
+                    end = d.index(b'\0', stroff + no)
+                    nm = d[stroff + no:end].decode('latin1', errors='replace')
+                syms.append((val, nt, nm))
+        off += csz
+    return segs, syms
+
+
+def agx_uat_spans(d):
+    segs, syms = macho_segments_and_syms(d)
+    tseg = next(s for s in segs if s[0] == '__TEXT' and s[4] > 0)
+    tva, tvs, tfo, _ = tseg[1], tseg[2], tseg[3], tseg[4]
+    tnames = {n for v, t, n in syms if (t & 0x0E) == 0x0E and tva <= v < tva + tvs}
+    uniq = sorted(set(v for v, t, n in syms if n in tnames and (t & 0x0E) == 0x0E and tva <= v < tva + tvs))
+    vmap = {}
+    for v in uniq:
+        for vv, t, n in syms:
+            if vv == v and n in tnames:
+                vmap.setdefault(v, n)
+    wanted = ['__rtk_mmu_uat_flush_request', '__rtk_mmu_uat_idle', '__rtk_mmu_uat_wake']
+    pos = {v: i for i, v in enumerate(uniq)}
+    spans = {}
+    for w in wanted:
+        # find address of symbol w
+        addr = next((v for v, n in vmap.items() if n == w), None)
+        if addr is None:
+            raise ValueError(f'Symbol {w} not found')
+        i = pos[addr]
+        nxt = uniq[i + 1] if i + 1 < len(uniq) else addr
+        off = tfo + (addr - tva)
+        spans[w] = {
+            'va': hex(addr), 'span_to_next_text_sym_bytes': nxt - addr,
+            'span_sha256': sha256(d[off:off + (nxt - addr)]),
+        }
+    # exact span covering flush_request through start of uat_wake (continuous UAT entry block)
+    f_addr = next(v for v, n in vmap.items() if n == '__rtk_mmu_uat_flush_request')
+    w_addr = next(v for v, n in vmap.items() if n == '__rtk_mmu_uat_wake')
+    b0 = tfo + (f_addr - tva)
+    b1 = tfo + (w_addr - tva)
+    spans['_flush_through_idle_before_wake'] = {
+        'byte_len': b1 - b0, 'sha256': sha256(d[b0:b1]), 'raw_bytes_hex_sha256_only': True,
+    }
+    return spans
+
+
+def adrp_add_xrefs(code_bytes, base_va, target_va, max_add_dist=32):
+    hits = []
+    for i in range(0, len(code_bytes) - 8, 4):
+        w = struct.unpack_from('<I', code_bytes, i)[0]
+        if (w & 0x9F000000) == 0x90000000:
+            rd = w & 0x1F
+            imm = (((w >> 5) & 0x7FFFF) << 2) | ((w >> 29) & 3)
+            if imm & (1 << 20):
+                imm -= (1 << 21)
+            page = ((base_va + i) & ~0xFFF) + (imm << 12)
+            for j in range(i + 4, min(i + max_add_dist, len(code_bytes) - 4), 4):
+                w2 = struct.unpack_from('<I', code_bytes, j)[0]
+                if (w2 & 0xFFC00000) == 0x91000000 and ((w2 >> 5) & 0x1F) == rd:
+                    if page + ((w2 >> 10) & 0xFFF) == target_va:
+                        hits.append(base_va + i)
+                    break
+    return hits
+
+
+def sptm_uat_is_enabled_full(d):
+    """Locate uat_is_enabled via its panic-string xrefs, verify exact branch targets to mov w0,#1 / #0."""
+    segs, _ = macho_segments_and_syms(d)
+    soff = d.find(b'uat_is_enabled\x00')
+    assert soff >= 0, 'uat_is_enabled string not found'
+    sva = next(s[1] + (soff - s[3]) for s in segs if s[3] <= soff < s[3] + s[4])
+    ex = next(s for s in segs if s[0] == '__TEXT_EXEC')
+    exva, exfo, exfs = ex[1], ex[3], ex[4]
+    xrefs = adrp_add_xrefs(d[exfo:exfo + exfs], exva, sva)
+    assert len(xrefs) == 3, f'expected 3 xrefs to uat_is_enabled panic string, got {len(xrefs)}'
+    fo_x = exfo + (xrefs[0] - exva)
+    pb = d.rfind(b'\x7f\x23\x03\xd5', fo_x - 0x1000, fo_x)  # nearest preceding pacibsp
+    assert pb > 0
+    body = d[pb:pb + 0x120]
+    words = [(i, struct.unpack_from('<I', body, i)[0]) for i in range(0, len(body) - 4, 4)]
+    mov1_offs = [i for i, w in words if w == 0x52800020]   # mov w0, #1
+    mov0_offs = [i for i, w in words if w == 0x52800000]   # mov w0, #0
+    assert len(mov1_offs) == 1 and len(mov0_offs) == 1, (mov1_offs, mov0_offs)
+    mov1_off, mov0_off = mov1_offs[0], mov0_offs[0]
+
+    def bcond_target(i, w):
+        imm19 = (w >> 5) & 0x7FFFF
+        if imm19 & (1 << 18):
+            imm19 -= (1 << 19)
+        return i + (imm19 << 2)
+
+    bne_to_mov1 = False
+    cbz_to_mov0 = False
+    for i, w in words:
+        if i > mov1_off:
+            break
+        # B.cond with cond == NE (0x1): (w & 0xFF00001F) == 0x54000001
+        if (w & 0xFF00001F) == 0x54000001 and bcond_target(i, w) == mov1_off:
+            bne_to_mov1 = True
+        # CBZ Wn: (w & 0xFF000000) == 0x34000000
+        if (w & 0xFF000000) == 0x34000000 and bcond_target(i, w) == mov0_off:
+            cbz_to_mov0 = True
+    assert bne_to_mov1 and cbz_to_mov0, (bne_to_mov1, cbz_to_mov0)
+
+    for s in [b'/arm-io/sgx\x00', b'/chosen\x00', b'gpu-iouat\x00',
+              b'The /chosen devicetree node should always exist', b'gpu-iouat` property should be']:
+        assert s in d, f'missing expected string {s!r}'
+
+    return {
+        'func_va': hex(exva + (pb - exfo)),
+        'mov_w0_1_rel_off': hex(mov1_off),
+        'mov_w0_0_rel_off': hex(mov0_off),
+        'bne_to_mov1_branch_verified': bne_to_mov1,
+        'cbz_to_mov0_branch_verified': cbz_to_mov0,
+        'uat_is_enabled_string_xref_vas': [hex(x) for x in xrefs],
+    }
+
+
+def iboot_uat_write_check(d):
+    # raw image: file offsets serve as PC base for ADRP calculations in this unwrapped image
+    spos = d.find(b'gpu-iouat\x00')
+    assert spos > 0
+    xrefs = []
+    for i in range(0, len(d) - 12, 4):
+        w = struct.unpack_from('<I', d, i)[0]
+        if (w & 0x9F000000) == 0x90000000:
+            rd = w & 0x1F
+            imm = (((w >> 5) & 0x7FFFF) << 2) | ((w >> 29) & 3)
+            if imm & (1 << 20):
+                imm -= (1 << 21)
+            page = (i & ~0xFFF) + (imm << 12)
+            for j in range(i + 4, min(i + 32, len(d)), 4):
+                w2 = struct.unpack_from('<I', d, j)[0]
+                if (w2 & 0xFFC00000) == 0x91000000 and ((w2 >> 5) & 0x1F) == rd:
+                    if page + ((w2 >> 10) & 0xFFF) == spos:
+                        xrefs.append(i)
+                    break
+    assert len(xrefs) == 1, f'expected 1 xref to gpu-iouat in iBoot, got {len(xrefs)}'
+    x = xrefs[0]
+    # Backtrack 16 instructions from ADRP to locate feature query `mov w0, #0xa` + `bl` + `tbnz`
+    win_words = [struct.unpack_from('<I', d, x + k * 4)[0] for k in range(-20, 12)]
+    has_mov_0xa = (0x52800140 in win_words)  # mov w0, #0xa (0x52800140)
+    assert has_mov_0xa, 'expected mov w0, #0xa before feature check'
+    # check that a `bl` follows mov w0,#0xa, then adrp+add (chosen string), then tbnz w0,#0
+    mov_idx = win_words.index(0x52800140) - 20
+    mov_off = x + mov_idx * 4
+    bl_feat = struct.unpack_from('<I', d, mov_off + 4)[0]
+    assert (bl_feat & 0xFC000000) == 0x94000000
+    # find feature fn target from bl at mov_off+4
+    imm26 = bl_feat & 0x3FFFFFF
+    if imm26 & (1 << 25):
+        imm26 -= (1 << 26)
+    bl_src = mov_off + 4
+    feat_va = bl_src + (imm26 << 2)
+    # also find tbnz w0, #0 shortly after feature call before xref
+    tbnz_off = None
+    for off in range(bl_src + 4, x, 4):
+        w = struct.unpack_from('<I', d, off)[0]
+        if (w & 0xFF80001F) == 0x37000000:  # TBNZ W0, #0
+            tbnz_off = off
+            break
+    assert tbnz_off is not None
+    # word right before ADRP of gpu-iouat (x-4) should be str wzr,[sp]
+    str_wzr_sp = struct.unpack_from('<I', d, x - 4)[0]
+    feat_head = [hex(struct.unpack_from('<I', d, feat_va + k * 4)[0]) for k in range(2)]
+    return {
+        'str_off': hex(spos), 'xref_off': hex(x),
+        'feature_call_target_off': hex(feat_va),
+        'feature_fn_first_two_words_hex_le': feat_head,
+        'word_at_xref_minus_4_hex': hex(str_wzr_sp),
+        'tbnz_off': hex(tbnz_off),
+    }
+
+
+def compute_evidence(c):
+    ev = {}
+    spaths = {
+        '27_0': os.path.join(c, 'sptm_27_0.macho'),
+        'b1': os.path.join(c, 'sptm_b1.macho'),
+        'b2': os.path.join(c, 'sptm_b2.macho'),
+        'b3': os.path.join(c, 'sptm_b3.macho'),
+        'm3_27_0': os.path.join(c, 'sptm_m3_27_0.macho'),
+    }
+    strkeys = [b'VIOLATION_UAT', b'sptm_uat_', b'dekker', b'Dekker', b'allow_pte_remap', b'relaxed_rw_protections']
+    tl = {}
+    raw_sptm = {}
+    for k, p in spaths.items():
+        if os.path.exists(p):
+            d = open(p, 'rb').read()
+            raw_sptm[k] = d
+            tl[k] = {'size': len(d), 'sha256': sha256(d), 'strings': {s.decode(): d.count(s) for s in strkeys}}
+    ev['sptm_strings_timeline.json'] = tl
+
+    p2, p3 = os.path.join(c, 'dt_b2.payload'), os.path.join(c, 'dt_b3.payload')
+    if os.path.exists(p2) and os.path.exists(p3):
+        raw2, raw3 = open(p2, 'rb').read(), open(p3, 'rb').read()
+        r = diff_trees(raw2, raw3)
+        _, e2 = parse_apple_dt(raw2)
+        _, e3 = parse_apple_dt(raw3)
+        r['dt_b2_parsed_end_equals_filesize'] = (e2 == len(raw2))
+        r['dt_b3_parsed_end_equals_filesize'] = (e3 == len(raw3))
+        ev['dt_d27ap_b2_b3_diff.json'] = r
+
+    agx_files = [
+        ('a15_27_0', 'agx_a15_27_0_a000.bin'), ('a15_b2', 'agx_a15_b2_a000.bin'), ('a15_b3', 'agx_a15_b3_a000.bin'),
+        ('m3_27_0', 'agx_m3_27_0_a000.bin'), ('m3_27_2', 'agx_m3_27_2_a000.bin'),
+    ]
+    ag = {}
+    ag_raw = {}
+    for lbl, fn in agx_files:
+        p = os.path.join(c, fn)
+        if os.path.exists(p):
+            d = open(p, 'rb').read()
+            ag_raw[lbl] = d
+            ag[lbl] = {'size': len(d), 'sha256': sha256(d), 'uat_symbols': agx_uat_spans(d)}
+    if 'a15_27_0' in ag_raw and 'a15_b2' in ag_raw:
+        # compare first 512 bytes starting at flush_request (covers flush_request span = 328B + 184B into idle)
+        spans = ag['a15_27_0']['uat_symbols']
+        d27 = ag_raw['a15_27_0']
+        segs27, _ = macho_segments_and_syms(d27)
+        tseg = next(s for s in segs27 if s[0] == '__TEXT')
+        va_f = int(spans['__rtk_mmu_uat_flush_request']['va'], 16)
+        o27 = tseg[3] + (va_f - tseg[1])
+        db2 = ag_raw['a15_b2']
+        segs2, _ = macho_segments_and_syms(db2)
+        tseg2 = next(s for s in segs2 if s[0] == '__TEXT')
+        va_fb2 = int(ag['a15_b2']['uat_symbols']['__rtk_mmu_uat_flush_request']['va'], 16)
+        ob2 = tseg2[3] + (va_fb2 - tseg2[1])
+        ag['compare_a15_27_0_vs_b2_flush_region_512B_equal'] = (d27[o27:o27 + 512] == db2[ob2:ob2 + 512])
+    if ag:
+        ev['agx_uat_firmware_spans.json'] = ag
+
+    uat_en = {}
+    for k in ('27_0', 'b3', 'm3_27_0'):
+        if k in raw_sptm:
+            uat_en[k] = sptm_uat_is_enabled_full(raw_sptm[k])
+    if uat_en:
+        ev['sptm_uat_is_enabled_disasm_checks.json'] = uat_en
+
+    ib = {}
+    for lbl, fn in [('a15_27_0', 'iboot_a15_27_0.bin'), ('m3_27_0', 'iboot_m3_27_0.bin')]:
+        p = os.path.join(c, fn)
+        if os.path.exists(p):
+            ib[lbl] = iboot_uat_write_check(open(p, 'rb').read())
+    if ib:
+        ev['iboot_gpu_iouat_write_checks.json'] = ib
+    return ev
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--corpus', required=True, help='Directory containing extracted corpus files')
+    ap.add_argument('--write-evidence', action='store_true', help='Write computed JSONs to evidence/')
+    args = ap.parse_args()
+
+    ev = compute_evidence(args.corpus)
+    evdir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'evidence')
+    os.makedirs(evdir, exist_ok=True)
+
+    failures = []
+    passed = 0
+    for name, data in sorted(ev.items()):
+        outp = os.path.join(evdir, name)
+        if args.write_evidence:
+            with open(outp, 'w') as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+            print(f'[WROTE] {outp}')
+            continue
+        if not os.path.exists(outp):
+            failures.append(f'Missing reference evidence file {outp}')
+            continue
+        ref = json.load(open(outp))
+        if ref == data:
+            passed += 1
+            print(f'[PASS] {name}')
+        else:
+            failures.append(name)
+            print(f'[FAIL] {name} differs from committed evidence')
+            # print first differing key
+            if isinstance(ref, dict) and isinstance(data, dict):
+                for k in sorted(set(ref) | set(data)):
+                    if ref.get(k) != data.get(k):
+                        print(f'   first key mismatch: {k!r} -> ref={str(ref.get(k))[:160]} got={str(data.get(k))[:160]}')
+                        break
+
+    # Extra hard assertions on specific invariants if the relevant reference files exist
+    def check(name, cond, detail=''):
+        nonlocal passed
+        if cond:
+            passed += 1
+            print(f'[PASS] invariant: {name}')
+        else:
+            failures.append(f'invariant {name}: {detail}')
+            print(f'[FAIL] invariant: {name} ({detail})')
+
+    sptm_ev = os.path.join(evdir, 'sptm_strings_timeline.json')
+    if not args.write_evidence and os.path.exists(sptm_ev) and 'sptm_strings_timeline.json' in ev:
+        ref = json.load(open(sptm_ev))
+        cur = ev['sptm_strings_timeline.json']
+        check('27.0 and b1 and b2 have zero dekker strings', all(cur[k]['strings']['dekker'] == 0 for k in ('27_0', 'b1', 'b2') if k in cur))
+        if 'b3' in cur:
+            check('b3 has 2 dekker strings', cur['b3']['strings']['dekker'] == 2)
+        if '27_0' in cur:
+            check('27.0 has 36 VIOLATION_UAT strings', cur['27_0']['strings']['VIOLATION_UAT'] == 36)
+            check('27.0 SPTM sha256 matches published value', cur['27_0']['sha256'] == ref['27_0']['sha256'])
+
+    print(f'\nSummary: passed={passed} failed={len(failures)}')
+    if failures:
+        sys.exit(1)
+
+
+if __name__ == '__main__':
+    main()
+
+```
+
+**`fetch_ipsw_entries.py`**
+
+```python
+#!/usr/bin/env python3
+"""Fetch specific entries from a remote IPSW over HTTP Range without downloading the whole IPSW."""
+import argparse
+import json
+import os
+import re
+import struct
+import subprocess
+import sys
+import zlib
+
+
+def fetch_range(url: str, start: int, end: int) -> bytes:
+    assert end >= start
+    cmd = [
+        "curl", "-sS", "--fail", "--connect-timeout", "15", "--max-time", "180",
+        "--retry", "3", "-H", f"Range: bytes={start}-{end}", url,
+    ]
+    data = subprocess.check_output(cmd)
+    expected = end - start + 1
+    if len(data) != expected:
+        raise RuntimeError(f"Range {start}-{end}: expected {expected} bytes, got {len(data)}")
+    return data
+
+
+def head_info(url: str):
+    out = subprocess.check_output(["curl", "-sSI", "--connect-timeout", "15", url]).decode("utf-8", "replace")
+    info = {}
+    for line in out.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            info[k.strip().lower()] = v.strip()
+    length = int(info["content-length"])
+    return length, info
+
+
+def read_eocd(tail: bytes, total_len: int, url: str):
+    sig = b"PK\x05\x06"
+    pos = tail.rfind(sig)
+    if pos < 0:
+        raise RuntimeError("EOCD not found in tail window")
+    disk, cd_disk, entries_disk, entries_total, cd_size, cd_offset, comment_len = struct.unpack_from(
+        "<HHHHIIH", tail, pos + 4
+    )
+    if cd_offset == 0xFFFFFFFF or cd_size == 0xFFFFFFFF:
+        loc_pos = tail.rfind(b"PK\x06\x07", 0, pos)
+        if loc_pos < 0:
+            raise RuntimeError("ZIP64 EOCD locator not found")
+        z64_offset = struct.unpack_from("<Q", tail, loc_pos + 8)[0]
+        z64_hdr = fetch_range(url, z64_offset, z64_offset + 55)
+        if z64_hdr[:4] != b"PK\x06\x06":
+            raise RuntimeError(f"Bad ZIP64 EOCD sig at {z64_offset}: {z64_hdr[:4]!r}")
+        entries_total = struct.unpack_from("<Q", z64_hdr, 32)[0]
+        cd_size = struct.unpack_from("<Q", z64_hdr, 40)[0]
+        cd_offset = struct.unpack_from("<Q", z64_hdr, 48)[0]
+    print(f"[+] CD offset={cd_offset:,} size={cd_size:,} entries={entries_total}", flush=True)
+    return cd_offset, cd_size, entries_total
+
+
+def parse_cd(buf: bytes):
+    entries = []
+    pos = 0
+    while pos + 46 <= len(buf):
+        sig = buf[pos:pos + 4]
+        if sig != b"PK\x01\x02":
+            break
+        fields = struct.unpack_from("<HHHHHHIIIHHHHHII", buf, pos + 4)
+        (ver_made, ver_need, flags, method, mtime, mdate, crc,
+         csize, usize, fn_len, ex_len, cm_len, disk_start, iattr, eattr, lho) = fields
+        fn = buf[pos + 46: pos + 46 + fn_len].decode("utf-8", "replace")
+        # Parse ZIP64 extended information extra field (tag 0x0001)
+        if usize == 0xFFFFFFFF or csize == 0xFFFFFFFF or lho == 0xFFFFFFFF:
+            ex = buf[pos + 46 + fn_len: pos + 46 + fn_len + ex_len]
+            ep = 0
+            while ep + 4 <= len(ex):
+                tag, dsize = struct.unpack_from("<HH", ex, ep)
+                edata = ex[ep + 4: ep + 4 + dsize]
+                if tag == 0x0001:
+                    dp = 0
+                    if usize == 0xFFFFFFFF:
+                        usize = struct.unpack_from("<Q", edata, dp)[0]; dp += 8
+                    if csize == 0xFFFFFFFF:
+                        csize = struct.unpack_from("<Q", edata, dp)[0]; dp += 8
+                    if lho == 0xFFFFFFFF:
+                        lho = struct.unpack_from("<Q", edata, dp)[0]; dp += 8
+                    break
+                ep += 4 + dsize
+        entries.append({
+            "filename": fn, "method": method, "flags": flags, "crc32": crc,
+            "csize": csize, "usize": usize, "lho": lho,
+        })
+        pos += 46 + fn_len + ex_len + cm_len
+    return entries
+
+
+def extract_entry(url: str, ent: dict, dest_dir: str):
+    lho = ent["lho"]
+    hdr = fetch_range(url, lho, lho + 30 + 512)
+    if hdr[:4] != b"PK\x03\x04":
+        raise RuntimeError(f"Bad local header sig at {lho}: {hdr[:4]!r}")
+    lh = struct.unpack_from("<HHHHHIIIHH", hdr, 4)
+    fn_len, ex_len = lh[-2], lh[-1]
+    data_start = lho + 30 + fn_len + ex_len
+    cdata = fetch_range(url, data_start, data_start + ent["csize"] - 1) if ent["csize"] > 0 else b""
+    if ent["method"] == 0:
+        raw = cdata
+    elif ent["method"] == 8:
+        raw = zlib.decompress(cdata, -15)
+    else:
+        raise RuntimeError(f"Unsupported compression method {ent['method']} for {ent['filename']}")
+    if len(raw) != ent["usize"]:
+        raise RuntimeError(f"Size mismatch for {ent['filename']}: {len(raw)} != {ent['usize']}")
+    crc = zlib.crc32(raw) & 0xFFFFFFFF
+    if crc != ent["crc32"]:
+        raise RuntimeError(f"CRC32 mismatch for {ent['filename']}: {crc:08x} != {ent['crc32']:08x}")
+    out_path = os.path.join(dest_dir, ent["filename"])
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "wb") as f:
+        f.write(raw)
+    return out_path
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("url")
+    ap.add_argument("--pattern", required=True, help="Regex on entry filename")
+    ap.add_argument("-o", "--outdir", required=True)
+    ap.add_argument("--label", default="")
+    args = ap.parse_args()
+
+    os.makedirs(args.outdir, exist_ok=True)
+    total_len, headers = head_info(args.url)
+    print(f"[+] Remote size: {total_len:,} bytes ({args.label or args.url})", flush=True)
+
+    tail_len = min(2 * 1024 * 1024, total_len)
+    tail_start = total_len - tail_len
+    tail = fetch_range(args.url, tail_start, total_len - 1)
+    cd_offset, cd_size, entries_total = read_eocd(tail, total_len, args.url)
+    if cd_offset >= tail_start and cd_offset + cd_size <= total_len:
+        cd_buf = tail[(cd_offset - tail_start): (cd_offset - tail_start + cd_size)]
+    else:
+        cd_buf = fetch_range(args.url, cd_offset, cd_offset + cd_size - 1)
+
+    entries = parse_cd(cd_buf)
+    print(f"[+] Central directory: {len(entries)} entries (expected {entries_total})", flush=True)
+    rx = re.compile(args.pattern)
+    matched = [e for e in entries if rx.search(e["filename"])]
+    if not matched:
+        print("[-] No entries matched! Firmware/ entries sample:", flush=True)
+        for e in entries:
+            if e["filename"].startswith("Firmware/") and not e["filename"].endswith("/"):
+                print("    ", e["filename"], flush=True)
+        sys.exit(2)
+
+    results = []
+    for e in matched:
+        print(f"[+] Fetching {e['filename']} ({e['usize']:,} bytes)...", flush=True)
+        p = extract_entry(args.url, e, args.outdir)
+        results.append({"entry": e, "path": p})
+        print(f"    saved -> {p}", flush=True)
+
+    meta = {
+        "label": args.label,
+        "url": args.url,
+        "remote_size": total_len,
+        "head_headers": headers,
+        "downloaded_entries": results,
+    }
+    with open(os.path.join(args.outdir, "fetch_meta.json"), "w") as f:
+        json.dump(meta, f, indent=2)
+    print("[+] Done.", flush=True)
+
+
+if __name__ == "__main__":
+    main()
+
+```
+
+</details>
