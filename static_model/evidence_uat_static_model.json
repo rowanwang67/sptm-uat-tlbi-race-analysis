@@ -1,0 +1,523 @@
+{
+  "uat_table_27_0": [
+    {
+      "ep": 0,
+      "entry_va": "0xfffffff02701c0d0",
+      "fn": "0xfffffff0270aeed4",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_INIT_STATE",
+      "ok": true
+    },
+    {
+      "ep": 1,
+      "entry_va": "0xfffffff02701c0e8",
+      "fn": "0xfffffff0270aeb0c",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_DESTROY_STATE",
+      "ok": true
+    },
+    {
+      "ep": 2,
+      "entry_va": "0xfffffff02701c100",
+      "fn": "0xfffffff0270ae830",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_MAP_TABLE",
+      "ok": true
+    },
+    {
+      "ep": 3,
+      "entry_va": "0xfffffff02701c118",
+      "fn": "0xfffffff0270ae534",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_UNMAP_TABLE",
+      "ok": true
+    },
+    {
+      "ep": 4,
+      "entry_va": "0xfffffff02701c130",
+      "fn": "0xfffffff0270ae210",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_MAP_BEGIN",
+      "ok": true
+    },
+    {
+      "ep": 5,
+      "entry_va": "0xfffffff02701c148",
+      "fn": "0xfffffff0270ada40",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_MAP_CONTINUE",
+      "ok": true
+    },
+    {
+      "ep": 6,
+      "entry_va": "0xfffffff02701c160",
+      "fn": "0xfffffff0270ad8a4",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_PREPARE_FW_UNMAP_BEGIN",
+      "ok": true
+    },
+    {
+      "ep": 7,
+      "entry_va": "0xfffffff02701c178",
+      "fn": "0xfffffff0270ad5a4",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_PREPARE_FW_UNMAP_CONTINUE",
+      "ok": true
+    },
+    {
+      "ep": 8,
+      "entry_va": "0xfffffff02701c190",
+      "fn": "0xfffffff0270ad28c",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_UNMAP_BEGIN",
+      "ok": true
+    },
+    {
+      "ep": 9,
+      "entry_va": "0xfffffff02701c1a8",
+      "fn": "0xfffffff0270ac614",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_UNMAP_CONTINUE",
+      "ok": true
+    },
+    {
+      "ep": 10,
+      "entry_va": "0xfffffff02701c1c0",
+      "fn": "0xfffffff0270ac298",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_SET_CTX_ID",
+      "ok": true
+    },
+    {
+      "ep": 11,
+      "entry_va": "0xfffffff02701c1d8",
+      "fn": "0xfffffff0270abc74",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_REMOVE_CTX_ID",
+      "ok": true
+    },
+    {
+      "ep": 12,
+      "entry_va": "0xfffffff02701c1f0",
+      "fn": "0xfffffff0270ab9e0",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_GET_INFO",
+      "ok": true
+    },
+    {
+      "ep": 13,
+      "entry_va": "0xfffffff02701c208",
+      "fn": "0xfffffff0270f317c",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_REVOKE_SAPT_MULTIPAGE",
+      "ok": true
+    }
+  ],
+  "uat_table_b3": [
+    {
+      "ep": 0,
+      "entry_va": "0xfffffff02701c0d0",
+      "fn": "0xfffffff0270af568",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_INIT_STATE",
+      "ok": true
+    },
+    {
+      "ep": 1,
+      "entry_va": "0xfffffff02701c0e8",
+      "fn": "0xfffffff0270af1a0",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_DESTROY_STATE",
+      "ok": true
+    },
+    {
+      "ep": 2,
+      "entry_va": "0xfffffff02701c100",
+      "fn": "0xfffffff0270aeec4",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_MAP_TABLE",
+      "ok": true
+    },
+    {
+      "ep": 3,
+      "entry_va": "0xfffffff02701c118",
+      "fn": "0xfffffff0270aea24",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_UNMAP_TABLE",
+      "ok": true
+    },
+    {
+      "ep": 4,
+      "entry_va": "0xfffffff02701c130",
+      "fn": "0xfffffff0270ae700",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_MAP_BEGIN",
+      "ok": true
+    },
+    {
+      "ep": 5,
+      "entry_va": "0xfffffff02701c148",
+      "fn": "0xfffffff0270adf30",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_MAP_CONTINUE",
+      "ok": true
+    },
+    {
+      "ep": 6,
+      "entry_va": "0xfffffff02701c160",
+      "fn": "0xfffffff0270add94",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_PREPARE_FW_UNMAP_BEGIN",
+      "ok": true
+    },
+    {
+      "ep": 7,
+      "entry_va": "0xfffffff02701c178",
+      "fn": "0xfffffff0270ad8f0",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_PREPARE_FW_UNMAP_CONTINUE",
+      "ok": true
+    },
+    {
+      "ep": 8,
+      "entry_va": "0xfffffff02701c190",
+      "fn": "0xfffffff0270ad5d8",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_UNMAP_BEGIN",
+      "ok": true
+    },
+    {
+      "ep": 9,
+      "entry_va": "0xfffffff02701c1a8",
+      "fn": "0xfffffff0270ac7b8",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_UNMAP_CONTINUE",
+      "ok": true
+    },
+    {
+      "ep": 10,
+      "entry_va": "0xfffffff02701c1c0",
+      "fn": "0xfffffff0270ac43c",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_SET_CTX_ID",
+      "ok": true
+    },
+    {
+      "ep": 11,
+      "entry_va": "0xfffffff02701c1d8",
+      "fn": "0xfffffff0270abc74",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_REMOVE_CTX_ID",
+      "ok": true
+    },
+    {
+      "ep": 12,
+      "entry_va": "0xfffffff02701c1f0",
+      "fn": "0xfffffff0270ab9e0",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_GET_INFO",
+      "ok": true
+    },
+    {
+      "ep": 13,
+      "entry_va": "0xfffffff02701c208",
+      "fn": "0xfffffff0270f3d60",
+      "flags": 0,
+      "name": "SPTM_UAT_ENDPOINT_REVOKE_SAPT_MULTIPAGE",
+      "ok": true
+    }
+  ],
+  "b3_locked_uat_endpoints": [
+    3,
+    7,
+    9,
+    11
+  ],
+  "b3_also_locked_non_uat_function": "SPTM_FUNCTIONID_RETYPE (0xfffffff0270e8d9c -> 0xfffffff0270e96f8)",
+  "function_size_deltas": {
+    "ep3_UNMAP_TABLE": {
+      "va27": "0xfffffff0270ae534",
+      "len27_bytes": 764,
+      "vab3": "0xfffffff0270aea24",
+      "lenb3_bytes": 1184,
+      "delta_bytes": 420,
+      "expected_delta_bytes": 420,
+      "ok": true
+    },
+    "ep7_PREPARE_FW_UNMAP_CONTINUE": {
+      "va27": "0xfffffff0270ad5a4",
+      "len27_bytes": 768,
+      "vab3": "0xfffffff0270ad8f0",
+      "lenb3_bytes": 1188,
+      "delta_bytes": 420,
+      "expected_delta_bytes": 420,
+      "ok": true
+    },
+    "ep9_UNMAP_CONTINUE": {
+      "va27": "0xfffffff0270ac614",
+      "len27_bytes": 624,
+      "vab3": "0xfffffff0270ac7b8",
+      "lenb3_bytes": 1048,
+      "delta_bytes": 424,
+      "expected_delta_bytes": 424,
+      "ok": true
+    },
+    "ep11_REMOVE_CTX_ID": {
+      "va27": "0xfffffff0270abc74",
+      "len27_bytes": 1036,
+      "vab3": "0xfffffff0270abc74",
+      "lenb3_bytes": 1456,
+      "delta_bytes": 420,
+      "expected_delta_bytes": 420,
+      "ok": true
+    },
+    "RETYPE": {
+      "va27": "0xfffffff0270e8d9c",
+      "len27_bytes": 2440,
+      "vab3": "0xfffffff0270e96f8",
+      "lenb3_bytes": 3108,
+      "delta_bytes": 668,
+      "expected_delta_bytes": 668,
+      "ok": true
+    }
+  },
+  "acquire_uat_state_object_args": {
+    "args": {
+      "0": {
+        "call_va": "0xfffffff0270aef04",
+        "w1_expected": 0,
+        "w2_type_mask": 5,
+        "expected_pair": [
+          0,
+          5
+        ],
+        "ok": true
+      },
+      "1": {
+        "call_va": "0xfffffff0270aeb38",
+        "w1_expected": 2,
+        "w2_type_mask": 5,
+        "expected_pair": [
+          2,
+          5
+        ],
+        "ok": true
+      },
+      "2": {
+        "call_va": "0xfffffff0270ae860",
+        "w1_expected": 2,
+        "w2_type_mask": 15,
+        "expected_pair": [
+          2,
+          15
+        ],
+        "ok": true
+      },
+      "3": {
+        "call_va": "0xfffffff0270ae560",
+        "w1_expected": 2,
+        "w2_type_mask": 15,
+        "expected_pair": [
+          2,
+          15
+        ],
+        "ok": true
+      },
+      "4": {
+        "call_va": "0xfffffff0270ae24c",
+        "w1_expected": 2,
+        "w2_type_mask": 15,
+        "expected_pair": [
+          2,
+          15
+        ],
+        "ok": true
+      },
+      "5": {
+        "call_va": "0xfffffff0270ada6c",
+        "w1_expected": 3,
+        "w2_type_mask": 15,
+        "expected_pair": [
+          3,
+          15
+        ],
+        "ok": true
+      },
+      "6": {
+        "call_va": "0xfffffff0270ad8dc",
+        "w1_expected": 2,
+        "w2_type_mask": 15,
+        "expected_pair": [
+          2,
+          15
+        ],
+        "ok": true
+      },
+      "7": {
+        "call_va": "0xfffffff0270ad5d0",
+        "w1_expected": 4,
+        "w2_type_mask": 15,
+        "expected_pair": [
+          4,
+          15
+        ],
+        "ok": true
+      },
+      "8": {
+        "call_va": "0xfffffff0270ad2c8",
+        "w1_expected": 2,
+        "w2_type_mask": 15,
+        "expected_pair": [
+          2,
+          15
+        ],
+        "ok": true
+      },
+      "9": {
+        "call_va": "0xfffffff0270ac634",
+        "w1_expected": 5,
+        "w2_type_mask": 15,
+        "expected_pair": [
+          5,
+          15
+        ],
+        "ok": true
+      },
+      "10": {
+        "call_va": "0xfffffff0270ac2b8",
+        "w1_expected": 2,
+        "w2_type_mask": 5,
+        "expected_pair": [
+          2,
+          5
+        ],
+        "ok": true
+      },
+      "11": {
+        "call_va": "0xfffffff0270abc94",
+        "w1_expected": 2,
+        "w2_type_mask": 5,
+        "expected_pair": [
+          2,
+          5
+        ],
+        "ok": true
+      }
+    },
+    "cas_sequence": [
+      "0x91006808",
+      "0x52800029",
+      "0xaa1303ea",
+      "0x8ea7d09"
+    ]
+  },
+  "xnu_genter_stubs": {
+    "6": {
+      "stub_va": "0xfffffff00aa050f4",
+      "mov_x16": "0xd28000d0",
+      "movk_x16": "0xf2c000f0",
+      "at_plus_24": "0x201420",
+      "ok": true
+    },
+    "7": {
+      "stub_va": "0xfffffff00aa05134",
+      "mov_x16": "0xd28000f0",
+      "movk_x16": "0xf2c000f0",
+      "at_plus_24": "0x201420",
+      "ok": true
+    },
+    "10": {
+      "stub_va": "0xfffffff00aa051f4",
+      "mov_x16": "0xd2800150",
+      "movk_x16": "0xf2c000f0",
+      "at_plus_24": "0x201420",
+      "ok": true
+    },
+    "11": {
+      "stub_va": "0xfffffff00aa05234",
+      "mov_x16": "0xd2800170",
+      "movk_x16": "0xf2c000f0",
+      "at_plus_24": "0x201420",
+      "ok": true
+    }
+  },
+  "iogpu_selectors_blocked_in_table_b": [
+    21,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54
+  ],
+  "iogpu_selectors_kept_in_table_b_for_6_7_8_25": {
+    "6": "0xfffffff00990add4",
+    "7": "0xfffffff00990b0d8",
+    "8": "0xfffffff00990b16c",
+    "25": "0xfffffff00990b4fc"
+  },
+  "checks": [
+    {
+      "name": "27.0: UAT table 14 entries {fn@0,flags@8,name@16} self-consistent",
+      "pass": true
+    },
+    {
+      "name": "b3: UAT table 14 entries {fn@0,flags@8,name@16} self-consistent",
+      "pass": true
+    },
+    {
+      "name": "SPTM binary string markers: 27.0 has 0 dekker / 0 verify-gmmu-tlbis-at-sync; b3 has 2/2 and \"Failed to verify TLBI\"",
+      "pass": true
+    },
+    {
+      "name": "5 patched functions (UAT ep3/7/9/11 + RETYPE) exact byte-size increases (+420/+420/+424/+420/+668) and PACIBSP boundaries",
+      "pass": true
+    },
+    {
+      "name": "RETYPE dispatch entries (27.0 0xe8d9c -> b3 0xe96f8) verified with exact SPTM_FUNCTIONID_RETYPE name",
+      "pass": true
+    },
+    {
+      "name": "27.0: acquire_uat_state_object CAS current_state(expected->1) args verified for all 12 endpoints",
+      "pass": true
+    },
+    {
+      "name": "XNU 27.0 UAT GENTER table-7 stubs ep6/7/10/11 have x16=(7<<32)|ep and GENTER 0x00201420 at stub+0x24",
+      "pass": true
+    },
+    {
+      "name": "IOGPUDeviceUserClient tables A/B exact 24B layout: B blocks only 21,27-34,36-54 and keeps 6/7/8/25",
+      "pass": true
+    },
+    {
+      "name": "IOGPUFamily contains gpu-restricted entitlements and newUserClient cmp clientType 33",
+      "pass": true
+    }
+  ],
+  "summary": {
+    "total": 9,
+    "passed": 9,
+    "failed": []
+  }
+}
