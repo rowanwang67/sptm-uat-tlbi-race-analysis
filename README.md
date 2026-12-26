@@ -1,5 +1,7 @@
 # iOS 27.2 Beta 3 SPTM 绕过补丁定位：跨组件（SPTM + AGX 固件 + DeviceTree）差异分析
 
+> **🆕 New (2026-12-26) — Full static race model, permissions & correction / 静态模型与勘误**: [`static_model/UAT_STATIC_MODEL_COMPLETE_27_0.md`](./static_model/UAT_STATIC_MODEL_COMPLETE_27_0.md) — **勘误并闭合静态模型**：先前 `reachability/` 文档误把 SPTM UAT 表项错位 16 字节读取，b3 真正加新门控核验的 4 个 UAT 端点是 **`ep3 UNMAP_TABLE`、`ep7 PREPARE_FW_UNMAP_CONTINUE`、`ep9 UNMAP_CONTINUE`、`ep11 REMOVE_CTX_ID`**（外加非 UAT `RETYPE`），而非 ep2/6/8/10；`REMOVE_CTX_ID` 在 b3 **已加**。新报告给出 `state+26` CAS 状态机与全部锁域（含 `pmap_iommu_ioctl` 仅 48864/48865 持全局锁 `qword_AD84E98`）、b3 核验块在 **TLBI 之后** 的精确插入位置与 `verify-gmmu-tlbis-at-sync` DT 门控真相、完整固件 24B 环 → GXF opcode 33 消费链、3 组交错模型与 5 个特征 panic Oracle，以及 `IOServiceOpen` `clientType=1`（`IOGPU` 服务）与 56 选择子权限表。附纯 Python 标准库验证脚本（**9/9 PASS**）。**仍为静态模型，无可用绕过 PoC。**
+
 > **🆕 New (2026-12-26) — Reachability re-check / 可达性复核**: [`reachability/AGX_UserClient_UAT_Reachability.md`](./reachability/AGX_UserClient_UAT_Reachability.md) — Re-examining the claim "AGX user client excluded" (`IvanIVGrozny` §11). Verified on official iPhone18,4 (T8150) 27.0.1 and A15 27.0 binaries: the 18-branch `pre_sample_idx` switch belongs to **`AGXArmFirmwareASC`**, not `AGXDeviceUserClient`; the real `AGXDeviceUserClient` inherits **`IOGPUDeviceUserClient`** and exposes selectors 0–55 (incl. 6 `s_new_command_queue`, 8 `s_new_resource`, 25 `s_submit_command_buffers`). Includes a standalone Python verifier (**20/20 checks PASS**) and evidence JSON. See [`reachability/`](./reachability/). *Static reachability analysis only — still no working exploit / PoC.*
 
 ---
@@ -40,7 +42,7 @@
 
 ## 二、与公开先行工作的关系（如实署名，不冒领首发）
 
-- **`IvanIVGrozny/iOS27.0.1-SPTM-Research`**（2026-12-24 发表，T8150 / iPhone Air，94 星）：**公开首发**了对这类 UAT Dekker 锁与 GMMU TLBI 校验补丁的刻画，并比我们多分析了私有系统寄存器 `S3_3_C4_C2_1` 与 `hint #62`。原文明确写了**不提供可用漏洞利用**，并报告了一个**阴性可达性结果**：`AGXDeviceUserClient` 的 18 个 `externalMethod` selector 全是功耗/性能采样接口，够不到 UAT 映射变更。我们的分析与之独立收敛到同一竞态方向，并补充了设备树 diff、AGX 固件对端、27.0 同码对照和 iBoot 门控链。
+- **`IvanIVGrozny/iOS27.0.1-SPTM-Research`**（2026-12-24 发表，T8150 / iPhone Air，94 星）：**公开首发**了对这类 UAT Dekker 锁与 GMMU TLBI 校验补丁的刻画，并比我们多分析了私有系统寄存器 `S3_3_C4_C2_1` 与 `hint #62`。原文明确写了**不提供可用漏洞利用**。其报告的“18 个 `pre_sample_idx` selector”阴性可达性判断，经我们用官方 IPSW 复核已证明所分析的函数属于 **`AGXArmFirmwareASC`** 而非 `AGXDeviceUserClient`（详见 `reachability/` 及 20/20 PASS 验证脚本）；真正的 `AGXDeviceUserClient` 继承 `IOGPUDeviceUserClient` 的 0..55 选择子表。我们的分析在补丁方向上与 Ivan 独立收敛，并补充了设备树 diff、AGX 固件对端、27.0 同码对照、iBoot 门控链与完整静态竞争模型。
 - **`reyyanbereka2010-dotcom/sptm-dart-diff`**（2026-12-19）：纯文字 T8110 TOCTOU 假说（无代码），其中混入了 27.0 T8110 SPTM 里并不存在的 `allow_pte_remap`/`iommu_read_refcnt` 特征串，只能当参考猜测。
 - **Lars Fröder（@opa334）** 2026-10-17 的公开帖子称：一个独立的软件 SPTM 绕过传闻在 **27.2 beta 3** 被修，且“据说极其邪门（incredibly cursed）、很难用 patch diff 还原”，与 Calif 演示（不使用 SPTM 绕过）无关。**我们没有原始私有 PoC，无法 100% 证明我们定位的这个 UAT 竞态就是那个私有绕过本体**，只能确认它符合时序与“跨域并发、易死机、跨组件难 diff”的特征。
 
@@ -115,7 +117,7 @@
 
 ## 六、下一步待解的核心问题
 
-1. **触发可达性（最关键）**：IvanIVGrozny 排除了 `AGXDeviceUserClient` 那 18 个直调 selector，但 `AGXG14P` 里存在活跃的 **`AGXUAT` 类**（`agxk_uat.cpp` 的 `AGXUAT::queueUnmap`、`allocPageTables`）和内核计数器 `kern.sptm.event_counters.UAT_UNMAP_PROCESSED` / `UAT_UNMAP_MARKED`。说明内核有一条活着的 UAT unmap 通道——需要追 `AGXUAT::queueUnmap` 的上层调用者（显存分配/回收、`IOSurface` 生命周期或 VM 映射释放路径），看普通 App 的 GPU 内存操作能否驱动 SPTM UAT 端点（dispatch table **7** 的 14 个 `SPTM_UAT_ENDPOINT_*` 端点）。
+1. **触发可达性（静态链已闭合，见 `reachability/` 与 `static_model/`）**：`AGXDeviceUserClient`（`IOServiceOpen` 到 `IOGPU` 服务、`clientType=1`）继承 `IOGPUDeviceUserClient` 的选择子 6/7/8/25 可用；AGX 默认走 XNU `IOUAT`（`byte_ADE5928=1`），经 `pmap_iommu_map/unmap/ioctl` 直达 SPTM UAT 端点。窗口内 VA（`0xFFFFFFA0C0000000..0xFFFFFFA17FFFFFFF`）卸载还会触发 `AGXArmFirmwareASC` 24B 环同步与固件 GXF opcode 33 cache flush。剩余工作不再是“找入口”，而是**在真机上验证跨域竞争命中率与非 panic 陈旧状态**。
 2. **AGX 27.0 固件里 `H` 的其它写者**：找出 AGX 侧哪些函数写 `H+0x10/+0x11/+0x14` 和 `H+0x18`，确认对端与 SPTM 交错的具体时序序列。
 3. **真机最小验证（Crash Oracle）**：优先在 27.0 真机（M3 iPad Air 优先）或带 SPTM 模拟的研究环境确认运行时 `/chosen/gpu-iouat` 与竞态可触发预言机（如稳定的特定 UAT 状态违规而非随机死机），再谈利用原语。**一切真机测试都有 SPTM panic 重启风险，切勿在主力机上试，切勿升级系统。**
 
@@ -155,7 +157,7 @@
 | UAT validation/sync helper (refs `validate_managed_page`) | `0xfffffff0270e8d9c` (557) | `0xfffffff0270e8d9c` (557) | `0xfffffff0270e96f8` (710) | 0 lines |
 | `uat_bootstrap_parse_dt` (DT init parser) | `0xfffffff0270af4d4` (936) | `0xfffffff0270af4d4` (936) | `0xfffffff0270afb68` (1069) | 0 lines |
 
-**Open problem / reachability**: IvanIVGrozny excluded `AGXDeviceUserClient` direct `externalMethod` selectors 0–17 on `AGXG18P` (power/telemetry stubs). However `com.apple.AGXG14P` contains an active `AGXUAT` class (`agxk_uat.cpp`: `AGXUAT::queueUnmap`, `allocPageTables`) and kernel counters `kern.sptm.event_counters.UAT_UNMAP_PROCESSED` / `UAT_UNMAP_MARKED`, suggesting in-kernel GPU memory/IOSurface/VM-teardown paths drive UAT mutations. Tracing callers of `AGXUAT::queueUnmap` to SPTM UAT endpoints (dispatch table **7**, 14 `SPTM_UAT_ENDPOINT_*` endpoints) is the key next step. Other b2→b3 changes (TXM ML-DSA `16→32` parameter; `IONVMeFamily` admin struct `+80→+76`; DART `allow_pte_remap` boot-time property parser; hibernation-only flags) do not appear to be a general runtime SPTM bypass present on 27.0.
+**Open problem — dynamic interleaving verification (static reachability closed; see `static_model/`)**: Static analysis on native 27.0 A15 binaries confirms that `AGXDeviceUserClient` inherits `IOGPUDeviceUserClient` selectors 0–55 (selectors 6, 7, 8, 25 are enabled in both selector tables, and ordinary clients without `gpu-restricted` entitlements get full Table A), reachable via `IOServiceOpen` on `IOGPU` with `clientType=1`. AGX defaults to XNU `IOUAT` and reaches SPTM table-7 GENTER endpoints; mappings in `[0xFFFFFFA0C0000000, 0xFFFFFFA17FFFFFFF]` additionally exercise the `AGXArmFirmwareASC` 24-byte ring handshake and firmware GXF opcode 33 cache flush. Corrected b3 mitigation endpoints: UAT **ep3 (`UNMAP_TABLE`), ep7 (`PREPARE_FW_UNMAP_CONTINUE`), ep9 (`UNMAP_CONTINUE`), ep11 (`REMOVE_CTX_ID`)** plus **`RETYPE`** (post-`TLBI` GMMU verification block, DT-gated by `verify-gmmu-tlbis-at-sync`). What remains unproven on hardware is cross-domain race win rate, silent stale-GMMU/cache state, and any controllable primitive. Other b2→b3 changes (TXM ML-DSA `16→32` parameter; `IONVMeFamily` admin struct `+80→+76`; DART `allow_pte_remap` boot-time property parser; hibernation-only flags) do not appear to be a general runtime SPTM bypass present on 27.0.
 
 ---
 
