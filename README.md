@@ -1,5 +1,9 @@
 # iOS 27.2 Beta 3 SPTM 绕过补丁定位：跨组件（SPTM + AGX 固件 + DeviceTree）差异分析
 
+> **🆕 New (2026-12-26) — Reachability re-check / 可达性复核**: [`reachability/AGX_UserClient_UAT_Reachability.md`](./reachability/AGX_UserClient_UAT_Reachability.md) — Re-examining the claim "AGX user client excluded" (`IvanIVGrozny` §11). Verified on official iPhone18,4 (T8150) 27.0.1 and A15 27.0 binaries: the 18-branch `pre_sample_idx` switch belongs to **`AGXArmFirmwareASC`**, not `AGXDeviceUserClient`; the real `AGXDeviceUserClient` inherits **`IOGPUDeviceUserClient`** and exposes selectors 0–55 (incl. 6 `s_new_command_queue`, 8 `s_new_resource`, 25 `s_submit_command_buffers`). Includes a standalone Python verifier (**20/20 checks PASS**) and evidence JSON. See [`reachability/`](./reachability/). *Static reachability analysis only — still no working exploit / PoC.*
+
+---
+
 **English summary** → jump to [English Executive Summary](#english-executive-summary) below.
 
 > **状态声明 / Status**: 本文是**跨组件静态补丁差异分析报告（Cross-component static patch-diff analysis）**，定位了 iOS 27.2 beta 3 (`24B5099f`) 一处横跨 SPTM、AGX GPU 固件与设备树的并发竞态修复三件套，并证实其未加锁代码在 iOS 27.0 (`24A437`) 中原样存在（M3 iPad Air 上 UAT 默认开启）。
