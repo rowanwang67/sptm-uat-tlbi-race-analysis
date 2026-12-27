@@ -245,3 +245,17 @@ Process Terminus [pid] killed by jetsam reason per-process-limit
 - **Phase B —— GPU 忙闲占空比（150ms 忙 / 400ms 完全不发 Metal 任务的闲窗）叠加不中断的 IOConnect 建删**：在闲窗里 IOConnect 的 map/unmap 流量照跑，17.603 秒窗口内核日志记录到 `prepareFWUnmap` **65,471** 次、`commitUnmaps` **457,440** 次（速率与连续负载相当）。但 **`H[1592]` `powered_off` 在所有快照里全程保持 `0`**——包括我们 App 完全不发任何 Metal 任务时的 3 次安静基线采样。原因只能是系统合成器/电源策略让 GPU 保持唤醒，或固件 idle 超时远大于 400ms：靠这种用户态安静间隔**碰不到固件 `__rtk_mmu_uat_idle`（写 `H[1592]=1`）**。
 
 两组的边界结果依然是 **SPTM 零断言、零 panic、`UAT PPL ioctl` 零失败**。结合此前多次观察到的现象（零星 `removeClientContextID` 伴随进程 `taskDied` 时出现单秒上千次的 `prepareFWUnmap` 集中爆发），剩余最值得试的方向收敛到：**真实上下文 GART / 连接生命周期的集中创建—销毁清理脉冲**，以及不同上下文 GART 上真正的 EP10/11 context ID 分配回收，而不是平稳态的用户内存分配流量。
+
+
+---
+
+## 9. 同日追加（2026-12-27）：Step 9 —— 连接高频开/关生命周期压测与 SPTM sysctl 探测
+
+- **SPTM 事件计数器 sysctl 在零售 27.0 上并未注册**：内核二进制里虽然有 `kern.sptm.event_counters.*`（`UAT_UNMAP_PROCESSED`、`UAT_UNMAP_MARKED`、`UAT_UNMAP_UNMARKED`、`RETYPES`、`SWWA_TLBI_ALL`、`SWWA_TLBI_ASID`）这 6 个字符串，但沙盒里 `sysctlbyname` 实测返回 **`errno = 2`（`ENOENT` 节点不存在）**，而不是沙盒拒绝的 `EPERM`（1）。二进制里有字符串不等于 sysctl 节点开放。
+- **沙盒可直接读 IORegistry GPU 遥测**：`IORegistryEntryCreateCFProperty` 读 GPU 加速器的 `PerformanceStatistics` 无需任何 entitlement，能拿到 `Device/Renderer/Tiler Utilization %`、`Alloc system memory`，以及最关键的 **`recoveryCount` / `lastRecoveryTime`（GPU 复位/恢复计数与时间）**——以后不用 KRW 也能监控压测有没有触发 GPU 重启恢复。
+- **用户客户端高频开-建-删-关生命周期压测**（5 个线程循环 `IOServiceOpen(ct=1)` → 建 1 队列 + 2 资源 → 全部删净 → `IOServiceClose`，同时叠加常驻连接的 UAT map/unmap 和 Metal compute）：
+  - 完成 **9,750 次完整连接开关循环，0 次打开失败，零资源泄漏**（资源创建/删除账目精确配平）。
+  - 内核日志在 P2 阶段记录到 **19,179 次 `IOUAT init` 和 9,577 次 `taskDied`**，以及 `prepareFWUnmap` **40,886** 次、`commitUnmaps` **380,953** 次；P3 又记录到 `prepareFWUnmap` **26,062** 次。**单秒峰值**达到 **`prepareFWUnmap` 1,646 次/秒、`commitUnmaps` 19,718 次/秒**，全程 **`AGXk` 固件环超时日志 0 条、SPTM 零断言、零 panic**。
+  - 关键结论：高频开关 `clientType=1` 连接确实把 `IOUAT` 的 init 与 `taskDied`/释放清理路径刷出了几千上万次，但日志显示这些连接释放时卸载的地址是 `0x6FFFFF8000` 这类**非 UAT range class 9 窗口**地址，`removeClientContextID`（ep11）在 P2/P3 阶段内依然为 0——普通连接的上下文清理走的不是持有 context ID 的特殊上下文 GART。
+
+> **方法学附注（防假阳性）**：本轮尾部曾有一组快照把辅助读函数的输出缓冲预置为 0 而未检查其成功返回值，导致那一轮读失败被打印成全 0（连不变魔数也变成 0），本文已将其作为仪器读数失败剔除，不计入任何内核状态变化。任何用 KRW 做动态观测的研究者都应先判断读取成功标志再解释 0 值。

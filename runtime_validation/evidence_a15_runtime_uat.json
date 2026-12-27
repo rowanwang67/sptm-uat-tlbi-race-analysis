@@ -339,5 +339,66 @@
       "kernel_reboots": 0,
       "conclusion": "Neither high-rate SharedEvent sync commands nor natural GPU busy/idle duty-cycling overlapped with IOConnect UAT churn crossed into an SPTM state assertion on iOS 27.0 A15. Remaining unexercised mechanisms are genuine context-GART context_id alloc/remove churn (EP10/11), cross-connection/context teardown UAT cleanup bursts, and page-table page reclamation (ep3)."
     }
+  },
+  "step9_connection_lifecycle_and_dynamic_telemetry": {
+    "status": "additional verified boundary measurements on iPhone14,7 24A437; zero kernel panics, zero SPTM assertions",
+    "telemetry_findings": {
+      "sptm_event_counter_sysctls": {
+        "names_tested": [
+          "kern.sptm.event_counters.RETYPES",
+          "kern.sptm.event_counters.SWWA_TLBI_ALL",
+          "kern.sptm.event_counters.SWWA_TLBI_ASID",
+          "kern.sptm.event_counters.UAT_UNMAP_MARKED",
+          "kern.sptm.event_counters.UAT_UNMAP_PROCESSED",
+          "kern.sptm.event_counters.UAT_UNMAP_UNMARKED"
+        ],
+        "result_errno": 2,
+        "result_errno_name": "ENOENT",
+        "interpretation": "sysctlbyname returned ENOENT (-2), NOT sandbox EPERM (1): despite strings present in the kernelcache, these sysctl nodes are not registered on retail iOS 27.0 24A437."
+      },
+      "ioreg_performance_statistics": {
+        "readable_from_sandbox_without_entitlements": true,
+        "api": "IORegistryEntryCreateCFProperty on the GPU accelerator service for key PerformanceStatistics",
+        "sample_initial_fields": {
+          "Alloc system memory": 545161216,
+          "In use system memory": 53903360,
+          "Device Utilization %": 37,
+          "Renderer Utilization %": 37,
+          "Tiler Utilization %": 37,
+          "recoveryCount": 0,
+          "lastRecoveryTime": 0
+        },
+        "note": "recoveryCount and lastRecoveryTime are cheap userland indicators of GPU recovery/restart events (do not require KRW to monitor)."
+      }
+    },
+    "connection_lifecycle_churn": {
+      "design": "role-3 pthreads repeatedly executed IOServiceOpen(AGXAccelerator, clientType=1) -> create 1 queue (sel6, inSz 0x410) + 2 resources (sel8, resType0, inSz 0x100) -> delete all via sel9/sel7 -> IOServiceClose, overlapping persistent-connection sel8/sel9 and Metal pool compute on other pthreads.",
+      "completed_connection_open_close_cycles": 9750,
+      "connection_open_failures": 0,
+      "kernel_iouat_log_counts_phase_p2": {
+        "init": 19179,
+        "taskDied": 9577,
+        "prepareFWUnmap": 40886,
+        "doMap": 126320,
+        "doUnmap": 252100,
+        "commitUnmaps": 380953
+      },
+      "kernel_iouat_log_counts_phase_p3": {
+        "prepareFWUnmap": 26062,
+        "doMap": 112814,
+        "doUnmap": 225117,
+        "commitUnmaps": 302008
+      },
+      "peak_per_second_rates_observed": {
+        "prepareFWUnmap_max_per_s": 1646,
+        "commitUnmaps_max_per_s": 19718
+      },
+      "resource_accounting_check": "At end of run resD - resC = 19500 exactly equals 2 * 9750 (role-3 deleted 2 resources per cycle without incrementing resCreate counter), proving zero leaked IOGPU resources.",
+      "agx_firmware_ring_timeout_log_lines": 0,
+      "sptm_panics": 0,
+      "sptm_assertion_strings": 0,
+      "interpretation": "Rapid userclient open/close heavily drives IOUAT init and taskDied/release paths (thousands of teardown operations) and huge UAT map/unmap volume, but closed connections tear down non-UAT-window mappings (e.g. virt 0x6FFFFF8000) and still produced zero context-GART EP11 removeClientContextID churn and zero SPTM assertions."
+    },
+    "methodology_caution_recorded": "One late sample block omitted return-status checks on the ANE read helper (whose output buffer was pre-zeroed), producing an all-zero readout including an invariant magic field; it is excluded here as an instrument failure rather than a real kernel state change. Rule: never interpret 0 from a kernel-read helper without checking its success flag."
   }
 }

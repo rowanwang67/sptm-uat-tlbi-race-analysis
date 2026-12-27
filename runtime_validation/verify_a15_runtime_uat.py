@@ -119,6 +119,20 @@ def main():
           pb["powered_off_observations"]["quiet_baseline_no_metal_from_app_3_samples"] == [0, 0, 0]
           and pb["kernel_iouat_log_counts"]["prepareFWUnmap"] == 65471)
 
+    # 7c. Step 9 connection lifecycle & sysctl telemetry invariants.
+    s9 = ev["step9_connection_lifecycle_and_dynamic_telemetry"]
+    check("step9_sysctl_enoent_not_eperm",
+          s9["telemetry_findings"]["sptm_event_counter_sysctls"]["result_errno"] == 2)
+    check("step9_conn_cycles_balanced_zero_leak_and_zero_sptm_panic",
+          s9["connection_lifecycle_churn"]["completed_connection_open_close_cycles"] == 9750
+          and s9["connection_lifecycle_churn"]["connection_open_failures"] == 0
+          and 9750 * 2 == 19500
+          and s9["connection_lifecycle_churn"]["sptm_panics"] == 0
+          and s9["connection_lifecycle_churn"]["agx_firmware_ring_timeout_log_lines"] == 0)
+    check("step9_ioreg_recovery_fields_present",
+          s9["telemetry_findings"]["ioreg_performance_statistics"]["readable_from_sandbox_without_entitlements"]
+          and "recoveryCount" in s9["telemetry_findings"]["ioreg_performance_statistics"]["sample_initial_fields"])
+
     # 8. Privacy hygiene: no UDID / team suffix / local home paths in evidence file.
     raw_text = open(PATH, encoding="utf-8").read()
     bad_tokens = ["00008110", "JANW65S4NL", "qwqana", "114514", "/Users/"]
