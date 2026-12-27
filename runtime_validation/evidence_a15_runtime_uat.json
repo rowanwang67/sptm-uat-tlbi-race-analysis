@@ -1,0 +1,272 @@
+{
+  "schema_version": 1,
+  "status": "runtime reachability and negative stress-boundary evidence; NOT a working SPTM bypass PoC",
+  "environment": {
+    "device_model": "iPhone14,7 (iPhone 14, A15 / T8110, D27AP)",
+    "os_version": "27.0",
+    "build": "24A437",
+    "execution_context": "ordinary self-signed sandboxed iOS app (no private GPU entitlements)",
+    "kaslr_slide_during_runs_hex": "0x2f44c000",
+    "note": "Device UDID, signing team ID, and personal identifiers intentionally omitted. Kernel addresses below are unslid (static kernelcache VAs)."
+  },
+  "static_offsets_unslid": {
+    "uat_mode_u32_va": "0xfffffff00ad97600",
+    "uat_mode_u32_expected_and_observed": 1,
+    "iouat_mode_qword_va": "0xfffffff00ad97608",
+    "iouat_mode_observed": 1,
+    "iouat_mode_meaning": "1 = Private Mode (GFX_FW_SHARED_L2)",
+    "iouat_debug_mask_byte_va": "0xfffffff00ad97610",
+    "iouat_debug_mask_semantics": {
+      "references_in_kernel": 17,
+      "bit0": "logs doMap, doUnmap, prepareFWUnmap, createMappingInAperture entries via IOLog",
+      "bit1": "logs commitUnmaps, queueUnmap, setClientContextID, removeClientContextID entries via IOLog",
+      "reset_behavior": "volatile RAM flag; resets on reboot. Set in our tests by read-modify-max OR with 3 (max(old, old|3) == old|3), never touching neighboring bytes."
+    },
+    "handoff_page_H_global_ptr_va": "0xfffffff00ad58590",
+    "handoff_page_H_mapping_note": "Global holds mapped kernel VA of 'GPU handoff region' (DT 'gfx-handoff-base', 0x4000 bytes)",
+    "h_offsets": {
+      "magic0_u64": "0x0",
+      "micro_magic_mirror_u64": "0x8",
+      "dekker_bytes_base": "0x10",
+      "fw_active_ctx_u32": "0x18",
+      "flush_slots_base": "0x20",
+      "flush_slot_stride_bytes": 24,
+      "flush_slot_count": 65,
+      "flush_state_offset_in_slot_u32": "0x0",
+      "flush_start_offset_in_slot_u64": "0x8",
+      "flush_size_offset_in_slot_u64": "0x10",
+      "powered_off_u8": "0x638"
+    },
+    "micro_magic_27_0_hex": "0x4b1d000000000002",
+    "micro_magic_27_2b3_hex": "0x4b1d000000000003",
+    "agx_unmapped_from_uat_window_low_hex": "0xffffffa0c0000000",
+    "agx_unmapped_from_uat_window_high_hex": "0xffffffa17fffffff",
+    "iogpu_selector_dispatcher_va": "0xfffffff00990d8f4",
+    "iogpu_table_a_va": "0xfffffff007fdcbb0",
+    "iogpu_table_b_va": "0xfffffff007fdd0f0",
+    "iogpu_table_entry_stride_bytes": 24,
+    "chain_fn_decode_base_hex": "0xfffffff007004000",
+    "selector_functions_va": {
+      "6_s_new_command_queue": "0xfffffff00990add4",
+      "7_s_delete_command_queue": "0xfffffff00990b0d8",
+      "8_s_new_resource": "0xfffffff00990b16c",
+      "9_s_delete_resource": "0xfffffff00990b2f4",
+      "io_gpu_device_new_resource": "0xfffffff00992a010"
+    },
+    "xnu_iouat_functions_va": {
+      "doMap": "0xfffffff00a9adc84",
+      "doUnmap": "0xfffffff00a9ae1c0",
+      "queueUnmap": "0xfffffff00a9ae2b0",
+      "commitUnmaps": "0xfffffff00a9acb50",
+      "setClientContextID": "0xfffffff00a9ada3c",
+      "removeClientContextID": "0xfffffff00a9adb7c",
+      "prepareFWUnmap": "0xfffffff00a9ae574"
+    }
+  },
+  "table_a_raw_entries": {
+    "note": "Each entry is three little-endian u64 words as stored in kernelcache __DATA_CONST (chained pointer encoding). Words 1..3 (low to high u32) are [count0, size0, count1, size1].",
+    "6_words32_le": [
+      "0x2906dd4",
+      "0x8030bcad",
+      "0x0",
+      "0xffffffff",
+      "0x0",
+      "0x10"
+    ],
+    "7_words32_le": [
+      "0x29070d8",
+      "0x8030bcad",
+      "0x1",
+      "0x0",
+      "0x0",
+      "0x0"
+    ],
+    "8_words32_le": [
+      "0x290716c",
+      "0x8030bcad",
+      "0x0",
+      "0xffffffff",
+      "0x0",
+      "0xffffffff"
+    ],
+    "9_words32_le": [
+      "0x29072f4",
+      "0x8030bcad",
+      "0x1",
+      "0x0",
+      "0x0",
+      "0x0"
+    ]
+  },
+  "dispatcher_exact_equality_rule": {
+    "summary": "IOUserClient external-method dispatch treats count0 (scalarInputCount), size0 (structureInputSize), count1 (scalarOutputCount), size1 (structureOutputSize) strictly: a field value of 0xffffffff (-1) is variable/any; any other value must equal the corresponding IOExternalMethodArguments count/size (uint32_t comparison).",
+    "empirical_failure_before_fix": "Passing scalarOutput != NULL with scalarOutputCount = 4 against table count1 = 0 caused sel 6, 8, 9 to ALL return 0xe00002c2 (kIOReturnBadArgument) before method bodies executed.",
+    "correct_call_convention_observed_on_device": {
+      "sel3": "scalarInput NULL/0, structIn NULL/0, scalarOut NULL/NULL, outSz=8 -> kr=0",
+      "sel5": "scalarInput NULL/0, structIn NULL/0, scalarOut NULL/NULL, outSz=16 -> kr=0",
+      "sel6": "scalarInput NULL/0, structIn=qIn[sz], scalarOut NULL/NULL, structOut non-NULL with outSz=16 (exact)",
+      "sel7": "scalarInput=in[1] (low u32 = queue ID), inputCnt=1, structIn NULL/0, scalarOut NULL/NULL, structOut NULL/NULL",
+      "sel8": "scalarInput NULL/0, structIn=rIn[inSz] (0x100 works), scalarOut NULL/NULL, structOut=rOut[0x1000] with outSz=0x1000",
+      "sel9": "scalarInput=in[1] (low u32 = resource ID), inputCnt=1, structIn NULL/0, scalarOut NULL/NULL, structOut NULL/NULL"
+    }
+  },
+  "calibration_results_on_device": {
+    "clientType": 1,
+    "clientType_33_behavior": "opens IOGPUMemoryInfoUserClient but selectors 3/5 returned 0xe00002c2 (non-UAT path)",
+    "io_connect_open_AGXAccelerator_ct1": "KERN_SUCCESS",
+    "selector9_bad_id_0x7fffffff_kr_hex": "0xe00002c2",
+    "selector6_expected_structureInputSize_hex": "0x410",
+    "selector6_create_kr_hex": "0x0",
+    "selector7_delete_kr_hex": "0x0",
+    "selector8_resType0_structureInputSize_tests": {
+      "0x58_kr_hex": "0xe00002bc",
+      "0x60_kr_hex": "0xe00002bc",
+      "0x100_kr_hex": "0x0",
+      "output_resource_id_offset": "structureOutput + 36 (u32)",
+      "delete_via_selector9_kr_hex": "0x0"
+    },
+    "selector8_one_hot_flags_sweep_16_iters_each": {
+      "source_log": "sptm-step3e calibration (identical sweep values reproduced in sptm-step3d and sptm-step3e)",
+      "raw_flag_hex_to_success_count_out_of_16": {
+        "0x0": 16,
+        "0x20": 16,
+        "0x40": 16,
+        "0x80": 16,
+        "0x100": 16,
+        "0x200": 16,
+        "0x400": 16,
+        "0x800": 0,
+        "0x1000": 16,
+        "0x2000": 16,
+        "0x4000": 16,
+        "0x8000": 16,
+        "0x10000": 0,
+        "0x20000": 16,
+        "0x40000": 16,
+        "0x80000": 16,
+        "0x100000": 16,
+        "0x200000": 16,
+        "0x400000": 16,
+        "0x800000": 16,
+        "0x1000000": 16,
+        "0x2000000": 16
+      },
+      "success_16_of_16_flags": [
+        "0x0",
+        "0x20",
+        "0x40",
+        "0x80",
+        "0x100",
+        "0x200",
+        "0x400",
+        "0x1000",
+        "0x2000",
+        "0x4000",
+        "0x8000",
+        "0x20000",
+        "0x40000",
+        "0x80000",
+        "0x100000",
+        "0x200000",
+        "0x400000",
+        "0x800000",
+        "0x1000000",
+        "0x2000000"
+      ],
+      "failure_flags_explanation": {
+        "0x800": "0 successes out of 16: args+21 bit 0x08 = suballocation flag; rejected cleanly because parent resource ID at args+80 was 0",
+        "0x10000": "0 successes out of 16: args+22 bit 0x01 = ownership path condition; resource creation returned error cleanly"
+      }
+    },
+    "selector8_other_resTypes": {
+      "resType_128_client_buffer_and_ranges_variants_kr_hex": "0xe00002be",
+      "resType_64_virtual_kr_hex": "0xe00002be",
+      "interpretation": "Factory returns NULL (clean failure, no resource ID). Direct userland forced mapping into UAT window via resType=128 did not succeed from sandbox in these configs."
+    }
+  },
+  "namespace_churn_stress_step3b": {
+    "duration_ms": 17752,
+    "resource_create_calls": 1704628,
+    "resource_create_failures": 0,
+    "resource_delete_calls": 1704628,
+    "queue_create_calls": 182395,
+    "queue_create_failures": 0,
+    "queue_delete_calls": 182395,
+    "kernel_panics": 0,
+    "note": "Pure IOConnect namespace churn is stable and creates/deletes objects cleanly, but on these resType=0 configs rarely mapped into UAT class-9 windows by itself."
+  },
+  "sustained_uat_endpoint_storm_step7": {
+    "design": "14 real pthreads (no GCD global-pool starvation): 4 queue create/delete, 4 resource create/delete, 6 Metal compute threads submitting on a fixed PRE-ALLOCATED pool of 64 Private MTLBuffers (ring of 16 in-flight command buffers per thread). Pre-allocation kept process phys_footprint flat so jetsam never fired and no throttling pauses were used.",
+    "wall_duration_ms": 26646,
+    "phys_footprint_mb_samples": [
+      63,
+      65,
+      72,
+      69,
+      68
+    ],
+    "userspace_side_counters": {
+      "queue_create": 28227,
+      "queue_delete": 28227,
+      "queue_failures": 0,
+      "resource_create": 826051,
+      "resource_delete": 826051,
+      "metal_compute_submits": 550720,
+      "metal_exceptions": 0
+    },
+    "kernel_iouat_log_counts_during_phase": {
+      "prepareFWUnmap": 56183,
+      "doMap": 114086,
+      "doUnmap": 226701,
+      "queueUnmap": 226719,
+      "commitUnmaps": 392419,
+      "setClientContextID": 1,
+      "removeClientContextID": 0
+    },
+    "prepareFWUnmap_length_distribution_example_run": {
+      "0x4000": 3274,
+      "0x8000": 10,
+      "0xC000": 8
+    },
+    "prepareFWUnmap_address_window_observed": "0xFFFFFFA0C... (e.g. 0xFFFFFFA0C0918000, 0xFFFFFFA0C04A0000)",
+    "boundary_outcome": {
+      "sptm_panics": 0,
+      "sptm_assertion_strings_observed": 0,
+      "uat_ppl_ioctl_failures": 0,
+      "failed_to_verify_tlbi_strings": 0,
+      "kernel_reboots": 0,
+      "app_crashes": 0
+    },
+    "h_page_snapshots_during_storm": {
+      "offsets_read_hex": [
+        "0x10",
+        "0x18",
+        "0xF8",
+        "0x110"
+      ],
+      "F8_and_110_meaning": "0x20 + 24*9 = 0xF8 (slot 9 flush_state qword); 0x20 + 24*10 = 0x110 (slot 10 flush_state qword). CTXIDs 9 and 10 were the values observed assigned via setClientContextID in runs.",
+      "values_observed": {
+        "H_0x10": "0x0",
+        "H_0x18": "0x00000000ffffffff",
+        "H_0xF8": "0x0",
+        "H_0x110": "0x0"
+      },
+      "interpretation": "Expected under static model: flush_state handshake (0->1 or 0xDEAD/2 path, firmware consumption to 2, ep9 clearing to 0) completes on sub-millisecond timescales, far shorter than ~0.5s per-qword ANE reads; also ep7 takes an immediate 0xDEAD / flush_state=2 path when (state->type&5)!=0 and H->active_ctx != ctx_id, and H->active_ctx (H+24) was 0xFFFFFFFF in all snapshots."
+    }
+  },
+  "false_positive_and_red_herring_lessons": [
+    "jetsam per-process-limit kills (no .ips crash report, kernel IOUAT logs 'taskDied', CoreDiagnostics log 'killed by jetsam reason per-process-limit') are App memory-limit kills caused by unthrottled Metal buffer allocation, NOT SPTM or UAT memory corruption. Verified: pre-allocating a fixed buffer pool eliminated them entirely.",
+    "GCD global concurrent queues on iOS do not overcommit: queuing 12 blocking IOConnect loops before Metal tasks starved the Metal tasks completely (gpu counter stayed 0). Use pthreads for concurrent stress workers.",
+    "ANE model-load error 'Program load failed - no memory' (code 53, stage 4, underlying 1) is an expected load rejection on this A15 carrier, not proof of a successful write.",
+    "Never use a non-clean 'zero' primitive that leaves small non-zero residues on shared kernel cache pointers (e.g. host_statistics64 cached data_ptr). Corrupting such pointers briefly caused an unrelated background app calling host_statistics64(flavor=3) to panic the whole device in memcpy. Slot-7 direct reads must use monotonic pure-max pointer updates and keep cache timestamps frozen."
+  ],
+  "sptm_uat_oracle_panic_signatures_for_reference": [
+    "sptm_uat_prepare_fw_unmap_continue / uat.c:2729 (flush_state != 0 assertion in ep7)",
+    "ep9 phase-3 uat.c:3460 (flush_state still 1 while powered_off == 0)",
+    "uuc_unmap_pte_update / uat.c:3153 or 3178 (PTE validity / AttrIndx consistency)",
+    "ep11 uat.c:3623 (REMOVE_CTX_ID flush_state != 0 assertion)",
+    "ep11 uat.c:3705 (H->active_ctx == ctx being removed, unlocked read of H+24)",
+    "release_uat_state_object: state_guard_release / state+26 state latch CAS mismatch",
+    "Failed to verify TLBI (only present in patched b3+ builds with G+129 enabled)"
+  ]
+}
