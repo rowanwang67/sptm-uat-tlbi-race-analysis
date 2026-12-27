@@ -1,0 +1,26 @@
+SPTM_STEP14 START slide=0x000000002f014000
+STEP14 WARMUP ok=1
+SOCKET_OPEN attempt=1 PASS err=
+STEP14 EXIT_GUARD armed=1
+SOCKET_QUIESCE ok=1 active=1
+STEP14 hPtr=0xffffffe6bf13c000 oldDbg=0x00
+S14_LIVE p=0 t_ms=2000 scans=55414 qCr=566 bufCr=3396 footMB=423
+S14_LIVE p=0 t_ms=4000 scans=113368 qCr=567 bufCr=3402 footMB=421
+S14_LIVE p=0 t_ms=6000 scans=166784 qCr=567 bufCr=3402 footMB=421
+S14_PHASE_SUM p=0 durMs=6000 scans=166784 avgScanUs=34.74 fullScans=1303 h17On=1 qCr=567 bufCr=3402 work=1701 footMB=421 poffOn=0
+S14_ACTIVE_SLOTS p=0: c64(nz=1 s1=1 s2=0 chg=0)
+S14_IOUAT_DEBUG disabled after P0
+S14_LIVE p=1 t_ms=2000 scans=57668 qCr=0 bufCr=0 footMB=421
+S14_LIVE p=1 t_ms=4000 scans=141385 qCr=0 bufCr=0 footMB=421
+S14_LIVE p=1 t_ms=6000 scans=231882 qCr=0 bufCr=0 footMB=421
+S14_LIVE p=1 t_ms=8000 scans=329072 qCr=0 bufCr=0 footMB=421
+S14_PHASE_SUM p=1 durMs=8000 scans=329072 avgScanUs=23.45 fullScans=2570 h17On=0 qCr=0 bufCr=0 work=0 footMB=421 poffOn=0
+S14_ACTIVE_SLOTS p=1: (ALL 65 slots flush_state==0 throughout!)
+S14_LIVE p=2 t_ms=2000 scans=75993 qCr=0 bufCr=0 footMB=421
+S14_LIVE p=2 t_ms=4000 scans=161410 qCr=0 bufCr=0 footMB=421
+S14_LIVE p=2 t_ms=6000 scans=234588 qCr=0 bufCr=0 footMB=421
+S14_LIVE p=2 t_ms=8000 scans=304414 qCr=0 bufCr=0 footMB=421
+S14_PHASE_SUM p=2 durMs=8000 scans=304414 avgScanUs=25.34 fullScans=2378 h17On=2 qCr=0 bufCr=0 work=0 footMB=421 poffOn=0
+S14_ACTIVE_SLOTS p=2: (ALL 65 slots flush_state==0 throughout!)
+SOCKET_CLOSE ok=1 err=none
+SPTM_STEP14 SUMMARY done

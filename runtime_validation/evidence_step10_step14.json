@@ -1,0 +1,108 @@
+{
+  "device": "iPhone14,7 (iPhone 14, A15 / T8110)",
+  "os_version": "iOS 27.0",
+  "build": "24A437",
+  "sptm_version": "SPTM-820.0.22",
+  "socket_carrier_profile": {
+    "profileIdentifier": "iphone14,7-24A437",
+    "pidHashDescriptor": "0xfffffff00ad941f8",
+    "apertureCountPointer": "0xfffffff007c5f530",
+    "apertureTablePointer": "0xfffffff007c5f538",
+    "socketDebug": "0xfffffff00ad543b8",
+    "ane_setup_writes": 1,
+    "preflight_method": "proc->proc_ro->task->map->pmap 3-level page walk + PAPT alias magic 0x4d4255464f524947 readback before any socket write"
+  },
+  "step10c_socket_rw_validation": {
+    "slide": "0x0000000038220000",
+    "socket_open_elapsed_ms": 4573,
+    "kread_text_value": "0xd503201f14000a49",
+    "h_micro_magic": "0x4b1d000000000002",
+    "kwrite_unaligned_16B_write_readback_restore": [
+      1,
+      1,
+      1
+    ],
+    "bench_read_count": 20000,
+    "bench_read_total_ms": 9.624,
+    "bench_read_avg_us": 0.4812,
+    "bench_read_fails": 0,
+    "bench_write_count": 2000,
+    "bench_write_total_ms": 3.392,
+    "bench_write_avg_us": 1.6961,
+    "bench_write_fails": 0,
+    "bench_write_restored": 1,
+    "carrier_total_socket_reads_internal": 12592651,
+    "carrier_total_socket_writes_internal": 2007,
+    "close_queue_restored_and_fds_closed": true
+  },
+  "step11_firmware_dekker_microsecond_observation": {
+    "pair_read_avg_us_p0": 7.169,
+    "pair_read_avg_us_p1": 7.254,
+    "samples_p0": 1366631,
+    "samples_p1": 1351770,
+    "sample_fails": 0,
+    "s_reads_total": 5436809,
+    "h17_flag1_samples_p0": 12517,
+    "h17_rise_p0": 12515,
+    "h17_fall_p0": 12515,
+    "h17_flag1_samples_p1": 11471,
+    "h17_rise_p1": 11471,
+    "h17_fall_p1": 11471,
+    "h17_hold_hist_us_p0": {
+      "2-5": 673,
+      "5-20": 10931,
+      "20-100": 900,
+      "100-500": 11
+    },
+    "h17_hold_hist_us_p1": {
+      "2-5": 302,
+      "5-20": 10101,
+      "20-100": 1061,
+      "100-500": 7
+    },
+    "h16_flag0_samples_all": 0,
+    "turn_changes_all": 0,
+    "active_ctx_changes_all": 0,
+    "powered_off_rises_all": 0,
+    "q648_tlbi_verify_byte_nonzero_samples": 0
+  },
+  "step13_foreground_quiet_window_negative": {
+    "avg_pair_us": 5.043,
+    "total_samples": 7862190,
+    "sample_fails": 0,
+    "quiet_20s_samples": 6540991,
+    "quiet_20s_h17_rise": 0,
+    "quiet_20s_poff_rise": 0,
+    "powered_off_rises_total": 0,
+    "h16_nonzero_samples": 0,
+    "q648_nonzero_samples": 0,
+    "interpretation": "App-level idle (all workers joined, no UI updates) does not trigger firmware idle / powered_off=1; Metal/IOKit keeps GPU UAT active."
+  },
+  "step14_metal_cache_behavior_negative": {
+    "p0_queues_created": 567,
+    "p0_buffers_created": 3402,
+    "p0_syslog_counts_6s_debug_window": {
+      "prepareFWUnmap": 2,
+      "doMap": 5678,
+      "doUnmap": 1087,
+      "setClientContextID": 1,
+      "set_ctx_value": 9
+    },
+    "p1_p2_additional_queue_or_buffer_creates_due_to_420MB_guard_and_metal_caching": 0,
+    "slots_ctx_0_to_63_flush_state_nonzero": 0,
+    "interpretation": "Metal allocator caches freed Private buffers and command queues instead of unmapping; only shared slot 64 ever active for raw connections."
+  },
+  "incident_sbflush_panic_step12_run1": {
+    "panic_file": "panic-full-2026-12-27-135723.0002.ips",
+    "panic_summary": "sbflush @uipc_socket2.c:1768 cc=8 mbcnt=0 mb=mbtail=lastrecord=pageAlias+0x100",
+    "call_chain": "Terminus process exit -> fdfree -> fp_close -> soclose -> sbflush",
+    "root_cause": "App was backgrounded by screen lock and terminated by background expiration while socket carrier was active; kernel closed socket fds before user-space queue restore ran. NOT an SPTM panic.",
+    "normal_close_runs_without_panic": [
+      "step10c",
+      "step11",
+      "step12_run2",
+      "step13",
+      "step14"
+    ]
+  }
+}

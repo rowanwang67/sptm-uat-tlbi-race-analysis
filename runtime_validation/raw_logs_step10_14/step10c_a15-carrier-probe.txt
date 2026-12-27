@@ -1,0 +1,70 @@
+SPTM_STEP10 START slide=0x0000000038220000 profile=iphone14,7-24A437
+STEP10 SCRATCH base=0xfffffff043120e00 size=0x3000 revScratch=0xfffffff043123610 revSize=64 supportsSocket=1
+STEP10 WARMUP attempt=1 ok=1 val=0xd503201f14000a49 elapsed_ms=2733 err=
+SOCKET_OPEN attempt=1 PASS elapsed_ms=4573 ane_writes=1 err=
+SOCKET_QUIESCE PASS elapsed_ms=0 active=1 err=none
+S10_SELFTEST_KREAD text=0xd503201f14000a49 textOK=1 hPtr=0xffffffe5ad72c000 magic0=0x4b1d000000000002 magic8=0x4b1d000000000002 uatMode=0x0000000000000001 privMode=0x0000000000000001 fwIOUAT=0xffffffe0cd9bf980
+S10_SELFTEST_KWRITE revScratch=0xfffffff043123610 write=1 readback=1 restore=1
+S10_IOUAT_DEBUG byte@0xfffffff042fb7610 old=0x00 new=0x03 writeOK=1 readback=0x03
+S10_BENCH_READ count=20000 total_ms=9.624 avg_us=0.4812 fails=0 sink=0x0
+S10_BENCH_WRITE count=2000 total_ms=3.392 avg_us=1.6961 fails=0 restored=1
+S10_FWIOUAT_16Q: +0=0x909461703fe7bdd0 +8=0x0000000000000001 +10=0xffffffde1bf45d08 +18=0xffffffec44c60000 +20=0xfffffff047114028 +28=0xffffffe0ce06c290 +30=0x0000000000000000 +38=0x0000000000000000 +40=0xffffffa0c04e8000 +48=0x0000000000000000 +50=0x0000000000004000 +58=0x0000000000000000 +60=0xffffffdfe9ed7d00 +68=0x0000000000000000 +70=0x0000000000000000 +78=0x0000000000000000
+S10_OBS_LIVE p=0 t_ms=2000 scans=8459 avg_us=235.54 footMB=70 resD=26063 qD=2197 gpu=42649 connC=0 actChg=0
+S10_OBS_LIVE p=0 t_ms=4000 scans=16892 avg_us=235.19 footMB=68 resD=48734 qD=4213 gpu=85910 connC=0 actChg=0
+S10_OBS_LIVE p=0 t_ms=6000 scans=25547 avg_us=232.86 footMB=70 resD=74151 qD=6161 gpu=125749 connC=0 actChg=0
+S10_OBS_LIVE p=0 t_ms=8000 scans=33988 avg_us=233.31 footMB=68 resD=96546 qD=8376 gpu=165783 connC=0 actChg=0
+S10_OBS_SUMMARY p=0 scans=33988 fails=0 avgScanUs=233.308 minScanUs=81.416 maxScanUs=2083.708 resC=96592 resD=96592 qC=8393 gpu=166080 connO=0 connC=0 footMB=68
+S10_FLUSH_AGG s0=2200455 s1=6743 s2=2022 s3=0 | 0->1:4935 1->2:509 2->0:1648 0->2(skip1):1364 1->0(skip2):4650 2->1:225 actChg=0 lastPoff=0
+S10_ACTIVE_SLOTS: c64[s0=25223 s1=6743 s2=2022 s3=0 dead=0 vchg=11638]
+S10_EVENTS p=0 recorded=13331 capped=0 csv=uat_s10_p0_transitions.csv
+  EV t=12241us ctx=64 0->2 va=0xffffffa0c0558000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=12399us ctx=64 2->0 va=0xffffffa0c0550000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=13041us ctx=64 0->2 va=0xffffffa0c0568000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=13347us ctx=64 2->0 va=0xffffffa0c0560000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=14697us ctx=64 0->1 va=0xffffffa0c0710000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=15290us ctx=64 1->0 va=0xffffffa0c0548000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=17757us ctx=64 0->1 va=0xffffffa0c0738000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=18097us ctx=64 1->0 va=0xffffffa0c0730000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=18330us ctx=64 0->2 va=0xffffffa0c0700000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=18631us ctx=64 2->0 va=0xffffffa0c05b8000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=19023us ctx=64 0->1 va=0xffffffa0c0700000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=19171us ctx=64 1->0 va=0xffffffa0c0700000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=21666us ctx=64 0->1 va=0xffffffa0c0708000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=21906us ctx=64 1->0 va=0xffffffa0c05b8000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=25026us ctx=64 0->1 va=0xffffffa0c0708000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=25166us ctx=64 1->0 va=0xffffffa0c0708000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=25818us ctx=64 0->1 va=0xffffffa0c0740000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=25976us ctx=64 1->0 va=0xffffffa0c0740000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=27398us ctx=64 0->2 va=0xffffffa0c0708000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=27943us ctx=64 2->0 va=0xffffffa0c0708000 sz=0x0000000000004000 act=4294967295 poff=0
+S10_OBS_LIVE p=1 t_ms=2000 scans=7573 avg_us=262.97 footMB=84 resD=98748 qD=9612 gpu=211046 connC=1075 actChg=0
+S10_OBS_LIVE p=1 t_ms=4000 scans=15111 avg_us=262.90 footMB=84 resD=100776 qD=10739 gpu=251490 connC=2089 actChg=0
+S10_OBS_LIVE p=1 t_ms=6000 scans=22492 avg_us=264.53 footMB=84 resD=102834 qD=11686 gpu=293879 connC=3118 actChg=0
+S10_OBS_LIVE p=1 t_ms=8000 scans=29810 avg_us=265.91 footMB=84 resD=104692 qD=12881 gpu=333978 connC=4049 actChg=0
+S10_OBS_SUMMARY p=1 scans=29810 fails=0 avgScanUs=265.910 minScanUs=91.541 maxScanUs=3833.291 resC=96592 resD=104712 qC=12886 gpu=334265 connO=4060 connC=4060 footMB=84
+S10_FLUSH_AGG s0=1927285 s1=8754 s2=1611 s3=0 | 0->1:5080 1->2:599 2->0:1062 0->2(skip1):886 1->0(skip2):4904 2->1:423 actChg=0 lastPoff=0
+S10_ACTIVE_SLOTS: c64[s0=19445 s1=8754 s2=1611 s3=0 dead=0 vchg=12461]
+S10_EVENTS p=1 recorded=12954 capped=0 csv=uat_s10_p1_transitions.csv
+  EV t=595us ctx=64 0->1 va=0xffffffa0c0700000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=751us ctx=64 1->0 va=0xffffffa0c0700000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=2613us ctx=64 0->1 va=0xffffffa0c0770000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=2772us ctx=64 1->2 va=0xffffffa0c0770000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=3284us ctx=64 2->1 va=0xffffffa0c0778000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=4185us ctx=64 1->2 va=0xffffffa0c0708000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=4463us ctx=64 2->1 va=0xffffffa0c0700000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=5264us ctx=64 1->0 va=0xffffffa0c0758000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=5476us ctx=64 0->1 va=0xffffffa0c0700000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=5962us ctx=64 1->0 va=0xffffffa0c05b8000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=7916us ctx=64 0->1 va=0xffffffa0c05b8000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=9197us ctx=64 1->0 va=0xffffffa0c0708000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=9863us ctx=64 0->1 va=0xffffffa0c0700000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=10636us ctx=64 1->0 va=0xffffffa0c0760000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=11556us ctx=64 0->1 va=0xffffffa0c0768000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=11932us ctx=64 1->0 va=0xffffffa0c0778000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=13940us ctx=64 0->1 va=0xffffffa0c0758000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=14275us ctx=64 1->0 va=0xffffffa0c0758000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=14663us ctx=64 0->1 va=0xffffffa0c0700000 sz=0x0000000000004000 act=4294967295 poff=0
+  EV t=14901us ctx=64 1->0 va=0xffffffa0c0700000 sz=0x0000000000004000 act=4294967295 poff=0
+S10_IOUAT_DEBUG_RESTORE writeOK=1 expected=0x00 observed=0x00
+SOCKET_CLOSE PASS elapsed_ms=8 err=none sReads=63816 sReadFails=0 sWrites=2005 sWriteFails=0
+SPTM_STEP10 SUMMARY PASS carrierOpen=1 quiesce=1 kreadText=1 kwriteRestore=1 socketClosed=1

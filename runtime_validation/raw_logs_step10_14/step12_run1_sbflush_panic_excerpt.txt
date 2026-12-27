@@ -1,0 +1,21 @@
+Sanitized excerpt of device panic on iPhone14,7 running iOS 27.0 (24A437).
+Personal identifiers (incident UUIDs, crashReporterKey, boot session UUID) removed.
+
+First line:
+panic(cpu 4 caller 0xfffffff04298a038): sbflush: sb 0xffffffec4265b760 so 0xffffffde1b3a5a80 cc 8 mbcnt 0 mb 0xfffffff0db58c100 mbtail 0xfffffff0db58c100 lastrecord 0xfffffff0db58c100
+
+Build verified after reboot via lockdown: ProductVersion = 27.0, BuildVersion = 24A437.
+Panicked task from log: pid 1160: Terminus.
+Symbolicated backtrace chain (from kernel LRs):
+  panic -> platform_assert/assertion
+  -> sbflush @ uipc_socket2.c:1768
+  -> soclose / sofree path (uipc_socket.c / uipc_socket2.c)
+  -> fp_close_and_unlock_with_action / fpdrain (kern_descrip.c)
+  -> fdfree (kern_descrip.c)
+  -> proc_prepareexit_wait (kern_exit.c)  [process exit path]
+
+Meaning: the hosting app process was terminated by iOS background-task expiration after
+the screen was locked. Kernel closed socket fds before user-space socket queue restore ran.
+This is a socket-mbuf carrier lifecycle failure, NOT an SPTM assertion or SPTM exploit trigger.
+Normal closeStableSocketCarrierWithError restores the queue before close() and completed
+without panic in 5 independent runs (Steps 10c, 11, 12-run2, 13, 14).

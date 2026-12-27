@@ -1,0 +1,15 @@
+SPTM_STEP13 START slide=0x000000002f014000
+STEP13 WARMUP ok=1
+SOCKET_OPEN attempt=1 PASS err=
+STEP13 EXIT_GUARD armed=1 (do NOT force-quit app during run)
+SOCKET_QUIESCE ok=1 active=1
+S13_H_BASELINE q2(Dekker)=0x0000000000000000 q3(act)=0x00000000ffffffff qAt638(poff)=0x0000000000000000 qAt648=0x0000000000000000
+S13_P0_LOAD_DONE 10s samples=649643 h17Rise=3743 (all workers stopped; entering 20s quiet foreground window, UI updates paused)
+S13_QUIET_20s_RESULT samples=6540991 h17Rise=0 poffRise=0 burstCount=6
+S13_MICROBURSTS (relative to quiet start): burst0@+2.5s(dur=0ms) burst1@+5.5s(dur=0ms) burst2@+8.5s(dur=0ms) burst3@+11.5s(dur=0ms) burst4@+14.5s(dur=0ms) burst5@+17.5s(dur=0ms)
+S13_FINAL samples=7862190 fails=0 avgPairUs=5.043 footMB=62
+S13_DEKKER h17Samples1=7622 h16Samples1=0 h17Rise=7622 h17Fall=7622 holdUs[<2,2-5,5-20,20-100,100-500,>=500]=0/868/5081/1199/446/28
+S13_SPECIAL poffOnSamples=0 poffRise=0 poffFall=0 poffTotalOnUs=0 deadTagSamples=0 s64OneSamples=1146439 q648Chg=0 q648Nonzero=0 turnChg=0 actChg=0
+S13_SPECIAL_EVENTS count=0 (packA byte0=H17 byte1=H16 bits32..39=turn bits40..47=slot64state; packB low32=act bits32=poff) (NONE: poff/q648/turn/act/h16 never changed)
+SOCKET_CLOSE ok=1 err=none
+SPTM_STEP13 SUMMARY done
