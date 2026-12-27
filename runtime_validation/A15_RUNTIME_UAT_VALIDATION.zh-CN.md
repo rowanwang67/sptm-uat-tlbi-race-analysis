@@ -233,3 +233,15 @@ Process Terminus [pid] killed by jetsam reason per-process-limit
   | **共享 `host_statistics64` 缓存指针被污染** | `panic-full` 崩在**别的 App 进程**（如短视频/后台进程）的 `memcpy` 内，栈在 `host_statistics64`，`far` 是很小的整数（如 `0x4763`） | 你的内核写原语把共享缓存指针改成了小整数。属于测试工具自伤 |
   | **KRW scratch 地址未映射** | `panic-full` 崩在 `aned` 内核工作线程读写 scratch 偏移附近（缺页 ESR `0x96000007`） | 选的 scratch 页运行时不可写/未映射（例如链接器启动期数据段 padding 不是有效 scratch） |
   | **目标 SPTM UAT 竞态 Oracle** | SPTM/内核 panic 或重启，panic 字符串或调用栈含 `uat.c`、`sptm_uat_*`、`state_guard_release`、`VIOLATION_UAT`，具体断言点如 `2729`（EP7 flush_state 非零）、`3460`（EP9 flush_state 仍为 1）、`3623`（EP11 flush_state 非零）、`3705`（EP11 读到 `H+24 == ctx`）、`3153/3178`（PTE/AttrIndx 断言），或 b3+ 上的 `Failed to verify TLBI` | 真正的 SPTM 侧断言/并发 Oracle——立即保存 `panic-full` 和设备本地进度日志再下结论 |
+
+
+---
+
+## 8. 同日追加（2026-12-27）：Step 8 —— SharedEvent 与 GPU 忙闲占空比边界实测
+
+针对第 6 节列出的两个未验证假设，我们在同样“预分配 64 缓冲池、无暂停、`pthread`”的稳定框架下又测了两组（进程内存采样 49～60MB，全程零闪退、零重启）：
+
+- **Phase A —— `MTLSharedEvent` signal/wait 同步风暴**：共编码 **109,596** 条 `encodeSignalEvent`（`encodeWaitForEvent` 等待本线程早已发出的旧值保证不阻塞）。在 17.544 秒压测窗口（含压测进行中的 H 快照，worker 全程不停）内核日志记录到 `prepareFWUnmap` **61,913** 次、`commitUnmaps` **435,043** 次——但 **`setClientContextID` 依然只出现 1 次**（最初建上下文那一次），`removeClientContextID` 为 0。说明普通用户队列的 Metal SharedEvent 同步**不会**分配新的上下文 GART，也驱动不了 EP10 上下文 ID 分配。
+- **Phase B —— GPU 忙闲占空比（150ms 忙 / 400ms 完全不发 Metal 任务的闲窗）叠加不中断的 IOConnect 建删**：在闲窗里 IOConnect 的 map/unmap 流量照跑，17.603 秒窗口内核日志记录到 `prepareFWUnmap` **65,471** 次、`commitUnmaps` **457,440** 次（速率与连续负载相当）。但 **`H[1592]` `powered_off` 在所有快照里全程保持 `0`**——包括我们 App 完全不发任何 Metal 任务时的 3 次安静基线采样。原因只能是系统合成器/电源策略让 GPU 保持唤醒，或固件 idle 超时远大于 400ms：靠这种用户态安静间隔**碰不到固件 `__rtk_mmu_uat_idle`（写 `H[1592]=1`）**。
+
+两组的边界结果依然是 **SPTM 零断言、零 panic、`UAT PPL ioctl` 零失败**。结合此前多次观察到的现象（零星 `removeClientContextID` 伴随进程 `taskDied` 时出现单秒上千次的 `prepareFWUnmap` 集中爆发），剩余最值得试的方向收敛到：**真实上下文 GART / 连接生命周期的集中创建—销毁清理脉冲**，以及不同上下文 GART 上真正的 EP10/11 context ID 分配回收，而不是平稳态的用户内存分配流量。

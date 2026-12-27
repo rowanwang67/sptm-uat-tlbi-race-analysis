@@ -268,5 +268,76 @@
     "ep11 uat.c:3705 (H->active_ctx == ctx being removed, unlocked read of H+24)",
     "release_uat_state_object: state_guard_release / state+26 state latch CAS mismatch",
     "Failed to verify TLBI (only present in patched b3+ builds with G+129 enabled)"
-  ]
+  ],
+  "step8_shared_event_and_idle_duty_cycle_boundary": {
+    "status": "follow-up boundary measurements on the same device and boot (slide 0x2f44c000); zero crashes, zero panics",
+    "design": "Same flat-memory pre-allocated 64-buffer pool (64 Private MTLBuffers reused, ring of 16 in-flight command buffers per Metal thread), 14 pthreads, zero pause logic. Phase A: continuous Metal compute with MTLSharedEvent encodeSignalEvent/encodeWaitForEvent (wait values lag self-signaled values by 32 so they never stall). Phase B: GPU duty-cycle (150ms busy compute bursts / 400ms zero-Metal quiet intervals per 550ms cycle) while IOConnect queue/resource churn continues through the quiet gaps.",
+    "phase_a_shared_event": {
+      "wall_duration_ms": 17544,
+      "phys_footprint_mb_samples": [
+        49,
+        55,
+        55
+      ],
+      "cumulative_userspace_counters": {
+        "qC": 40909,
+        "qD": 40909,
+        "qF": 0,
+        "resC": 1013579,
+        "resD": 1013579,
+        "gpuCommits": 109596,
+        "sharedEventSignalEncodes": 109596,
+        "metalExceptions": 0
+      },
+      "kernel_iouat_log_counts": {
+        "prepareFWUnmap": 61913,
+        "doMap": 124878,
+        "doUnmap": 250957,
+        "queueUnmap": 250955,
+        "commitUnmaps": 435043,
+        "setClientContextID": 1
+      },
+      "key_negative_finding": "Ordinary user-queue MTLSharedEvent signal/wait does NOT allocate new context GARTs or trigger new setClientContextID calls (count stayed 1 from initial context init)."
+    },
+    "phase_b_idle_duty_cycle": {
+      "wall_duration_ms": 17603,
+      "phys_footprint_mb_samples": [
+        56,
+        60,
+        60
+      ],
+      "phase_b_only_userspace_deltas": {
+        "qC": 35721,
+        "resC": 923958,
+        "gpuCommits_delta": 69204,
+        "sharedEventSignalDelta": 0
+      },
+      "kernel_iouat_log_counts": {
+        "prepareFWUnmap": 65471,
+        "doMap": 131485,
+        "doUnmap": 263263,
+        "queueUnmap": 263306,
+        "commitUnmaps": 457440,
+        "setClientContextID": 0,
+        "removeClientContextID": 0
+      },
+      "powered_off_observations": {
+        "quiet_baseline_no_metal_from_app_3_samples": [
+          0,
+          0,
+          0
+        ],
+        "in_storm_and_after_storm_samples_all_zero": true,
+        "key_negative_finding": "H[1592] powered_off remained 0 throughout quiet baseline (no Metal submitted by app) and all 150ms-busy/400ms-idle duty-cycle gaps on this boot. Natural userspace quiet intervals of 400ms do NOT drive AGX firmware __rtk_mmu_uat_idle to set H[1592]=1 (GPU kept awake by system compositor/policy or idle timeout much longer than 400ms)."
+      }
+    },
+    "combined_boundary_outcome": {
+      "sptm_panics": 0,
+      "sptm_assertion_strings_observed": 0,
+      "uat_ppl_ioctl_failures": 0,
+      "app_crashes": 0,
+      "kernel_reboots": 0,
+      "conclusion": "Neither high-rate SharedEvent sync commands nor natural GPU busy/idle duty-cycling overlapped with IOConnect UAT churn crossed into an SPTM state assertion on iOS 27.0 A15. Remaining unexercised mechanisms are genuine context-GART context_id alloc/remove churn (EP10/11), cross-connection/context teardown UAT cleanup bursts, and page-table page reclamation (ep3)."
+    }
+  }
 }

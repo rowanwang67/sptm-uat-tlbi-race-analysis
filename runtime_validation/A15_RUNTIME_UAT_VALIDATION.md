@@ -214,3 +214,15 @@ Combining this runtime boundary with static diffing (`ep3`, `ep7`, `ep9`, `ep11`
   | **Shared `host_statistics64` cache pointer corruption** | `panic-full` in `memcpy` from another app's process context with tiny `far` (e.g. `0x4763`), stack inside `host_statistics64` | Your KRW corrupted a shared kernel cache pointer (e.g. via residue-leaving `zero64`) |
   | **KRW scratch unmapped** | `panic-full` in `aned` worker thread touching scratch envelope addresses | Chosen scratch page is not mapped/writable at runtime (linker padding sections are not valid scratch!) |
   | **Target SPTM UAT race oracle** | Kernel/SPTM panic or reboot with SPTM `uat.c` / `sptm_uat_*` / `state_guard_release` / `VIOLATION_UAT` signatures (`2729`, `3460`, `3623`, `3705`, `3153`/`3178`) or `Failed to verify TLBI` (on b3+) | Genuine SPTM-side assertion/concurrency oracle — preserve `panic-full` and App progress logs |
+
+
+---
+
+## 8. Follow-up (same day, 2026-12-27): Step 8 — SharedEvent and idle duty-cycle boundaries
+
+Two targeted hypotheses from §6 were tested next on the same flat-memory, unpaused `pthread` harness (fixed pre-allocated 64-buffer Metal pool, footprint samples 49–60 MB, zero crashes and zero reboots):
+
+- **Phase A — `MTLSharedEvent` signal/wait storm** (109,596 `encodeSignalEvent` commands encoded with non-stalling lagged `encodeWaitForEvent` values; 61,913 kernel `prepareFWUnmap` logs and 435,043 `commitUnmaps` during the 17.544 s phase, which also includes two in-storm H snapshots since workers are never stopped for snapshots): **`setClientContextID` still fired only once** (initial context setup) and `removeClientContextID` zero times. Ordinary user-queue `MTLSharedEvent` synchronization **does not** allocate fresh context GARTs or drive EP10 context-ID churn.
+- **Phase B — GPU duty-cycle (`150 ms` busy compute / `400 ms` zero-Metal quiet intervals) with continuous IOConnect queue/resource churn through the quiet gaps** (17.603 s phase; +69,204 compute commits during busy bursts; kernel logged 65,471 `prepareFWUnmap` and 457,440 `commitUnmaps` — rates comparable to continuous load): **`H[1592]` `powered_off` stayed `0` in every snapshot**, including 3 baseline samples taken when our app submitted no Metal work at all. Either the system compositor keeps the GPU awake or firmware idle timeout exceeds 400 ms; natural userspace quiet gaps of this length **do not** reach `__rtk_mmu_uat_idle` (`H[1592] = 1`).
+
+Both phases again produced **zero SPTM assertions, zero panics, and zero `UAT PPL ioctl` failures**. Together with the connection-teardown bursts observed earlier (isolated `removeClientContextID` + `taskDied` coinciding with brief multi-thousand-per-second `prepareFWUnmap` spikes), the remaining plausible triggers narrow to **genuine context-GART / connection lifecycle teardown bursts** and **EP10/11 context-ID alloc/remove cycles on distinct context GARTs**, not steady-state user memory churn.

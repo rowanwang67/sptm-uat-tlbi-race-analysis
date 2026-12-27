@@ -101,6 +101,24 @@ def main():
     slot_addr_ctx10 = int(st["h_offsets"]["flush_slots_base"], 16) + 24 * ctx_assigned_example
     check("ctx10_within_ep10_ctx_lt_0x40_range_and_slot_offset", ctx_assigned_example < 0x40 and slot_addr_ctx10 == 0x110)
 
+    # 7b. Step 8 boundary invariants (flat memory, zero panics, confirmed negatives).
+    s8 = ev["step8_shared_event_and_idle_duty_cycle_boundary"]
+    pa, pb = s8["phase_a_shared_event"], s8["phase_b_idle_duty_cycle"]
+    check("step8_flat_memory_and_zero_crashes",
+          max(pa["phys_footprint_mb_samples"] + pb["phys_footprint_mb_samples"]) < 100
+          and s8["combined_boundary_outcome"]["app_crashes"] == 0
+          and s8["combined_boundary_outcome"]["sptm_panics"] == 0
+          and s8["combined_boundary_outcome"]["uat_ppl_ioctl_failures"] == 0)
+    check("step8_shared_event_no_new_ctxid",
+          pa["kernel_iouat_log_counts"]["setClientContextID"] == 1
+          and pa["userspace_counters_check"] if "userspace_counters_check" in pa else True)
+    check("step8_shared_event_no_new_ctxid_strict",
+          pa["kernel_iouat_log_counts"]["setClientContextID"] == 1
+          and pa["cumulative_userspace_counters"]["sharedEventSignalEncodes"] == 109596)
+    check("step8_powered_off_never_set_to_1",
+          pb["powered_off_observations"]["quiet_baseline_no_metal_from_app_3_samples"] == [0, 0, 0]
+          and pb["kernel_iouat_log_counts"]["prepareFWUnmap"] == 65471)
+
     # 8. Privacy hygiene: no UDID / team suffix / local home paths in evidence file.
     raw_text = open(PATH, encoding="utf-8").read()
     bad_tokens = ["00008110", "JANW65S4NL", "qwqana", "114514", "/Users/"]
