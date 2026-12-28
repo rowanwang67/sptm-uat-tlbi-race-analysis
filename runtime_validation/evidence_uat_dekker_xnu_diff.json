@@ -1,0 +1,163 @@
+{
+  "date": "2026-12-29",
+  "target": {
+    "soc": "A15 (T8110)",
+    "board": "d27ap",
+    "ios_build": "24A437",
+    "ios_version": "27.0",
+    "mode": "Private Mode (agx-address-space-mgmt-mode=1)"
+  },
+  "method": {
+    "krw_mode": "unsafe_krw=false (H-page read-only whitelist [hp, hp+0x800), single-byte IOUAT debug byte write restored to 0 after each run)",
+    "socket_lifecycle": "fast single-shot socket open (no 60s retry drain, quiesce ceiling 15s) + official closeA15HostSessionWithError cleanup; all runs closed with active_after=0",
+    "note": "No KASLR slide, runtime kernel heap address, or device UDID is included in this file."
+  },
+  "xnu_b3_diff": {
+    "checked_functions": {
+      "prepareFWUnmap": {
+        "off_27_0": "0xfffffff00a9ae574",
+        "off_b3": "0xfffffff00aa05a20",
+        "size_bytes": 404,
+        "normalized_pseudo_equal": true
+      },
+      "commitUnmaps": {
+        "off_27_0": "0xfffffff00a9acb50",
+        "off_b3": "0xfffffff00aa03ffc",
+        "size_bytes": 1064,
+        "normalized_pseudo_equal": true
+      },
+      "queueUnmap": {
+        "off_27_0": "0xfffffff00a9ae2b0",
+        "off_b3": "0xfffffff00aa0575c",
+        "size_bytes": 436,
+        "normalized_pseudo_equal": true
+      },
+      "setClientContextID": {
+        "off_27_0": "0xfffffff00a9ada3c",
+        "off_b3": "0xfffffff00aa04ee8",
+        "size_bytes": 320,
+        "normalized_pseudo_equal": true
+      },
+      "removeClientContextID": {
+        "off_27_0": "0xfffffff00a9adb7c",
+        "off_b3": "0xfffffff00aa05028",
+        "size_bytes": 264,
+        "normalized_pseudo_equal": true
+      },
+      "doUnmap": {
+        "off_27_0": "0xfffffff00a9ae1c0",
+        "off_b3": "0xfffffff00aa0566c",
+        "size_bytes": 240,
+        "normalized_pseudo_equal": true
+      },
+      "pmap_iommu_ioctl": {
+        "off_27_0": "0xfffffff00a3663ac",
+        "off_b3": "0xfffffff00a3b52f4",
+        "size_bytes": 3200,
+        "normalized_pseudo_equal": true
+      },
+      "pmap_iommu_unmap": {
+        "off_27_0": "0xfffffff00a367180",
+        "off_b3": "0xfffffff00a3b60c8",
+        "size_bytes": 1076,
+        "normalized_pseudo_equal": true
+      }
+    },
+    "agx_secure_mmu_all_10_size_equal": true,
+    "conclusion": "b3 UAT patch modifies SPTM + GPU firmware + DeviceTree only; XNU IOUAT/pmap_iommu and AGXSecureGart unmap code are unchanged."
+  },
+  "h_page_observations": [
+    {
+      "load": "q_churn_watch_pow (own-conn sel 6 queue create / sel 7 delete via OP_IO_BATCH, pure C H-page loop reading hp+0x10 16B and hp+0x620 32B)",
+      "n": 884032,
+      "duration_ms": 2500.24,
+      "avg_sample_us": 2.83,
+      "fw_hi": 25581,
+      "fw_rise": 21547,
+      "ap_hi": 0,
+      "st64_nz": 136388,
+      "st_hist": [
+        747644,
+        125812,
+        10576,
+        0,
+        0
+      ],
+      "fw_hist": [
+        858451,
+        25581,
+        0,
+        0,
+        0
+      ],
+      "ov_fw_st": 25189,
+      "pow": 0,
+      "cur_min": 4294967295,
+      "cur_max": 4294967295,
+      "ouat_debug_attrib_1_2s": {
+        "prepareFWUnmap": 6073,
+        "queueUnmap": 12286,
+        "commitUnmaps_entry": 30313,
+        "setClientContextID": 0,
+        "removeClientContextID": 0
+      },
+      "gpu_restarts": 0,
+      "panics": 0
+    },
+    {
+      "load": "q_churn with 15ms pauses",
+      "n": 1039360,
+      "duration_ms": 2500.12,
+      "avg_sample_us": 2.41,
+      "fw_hi": 15956,
+      "fw_rise": 13572,
+      "ap_hi": 0,
+      "st64_nz": 92267,
+      "st_hist": [
+        947093,
+        84020,
+        8247,
+        0,
+        0
+      ],
+      "fw_hist": [
+        1023404,
+        15956,
+        0,
+        0,
+        0
+      ],
+      "ov_fw_st": 15913,
+      "pow": 0,
+      "cur_min": 4294967295,
+      "cur_max": 4294967295,
+      "gpu_restarts": 0,
+      "panics": 0
+    }
+  ],
+  "ultra_fast_lock_mode": {
+    "samples": 3000000,
+    "avg_sample_us": 0.372,
+    "note": "Single 8-byte read at hp+0x10 (one MSG_PEEK recv); SPTM flag H[16] remained 0; no lock_ap assertion observed in >20M samples across all loads."
+  },
+  "iouat_abi_corrections": {
+    "sel11_purgeable_modes": "modes 1..4 -> setPurgeableState (does NOT unmap GVA); mode 5 -> make resident (maps fixed GVA into GPU-readable GART)",
+    "sel9_deferred_unmap": "sel 9 delete queues unmap; 6/6 mappings still read back their magic by GPU compute 0..500ms after sel 9; one subsequent sel 11 mode 5 (or sel 6/7) flushes commitUnmaps and all 6/6 read 0",
+    "cmd16_on_bare_conn": "2000 cmd16+cmd18 submits on bare io_open connection returned kr=0/o0=0 but produced 0 doUnmap/queueUnmap/commitUnmaps lines under IOUAT debug byte",
+    "cmd16_source_lifetime": "deleting source resource rid via sel 9 while cmd16 mapping in V (resType=64) still points to it leaves V reading original magic 0x5555a000 before and after 192 cross-owner canary allocations"
+  },
+  "ep3_geometry_crossowner": {
+    "exp1_valid_rounds_summary": {
+      "post_commit_all_zero": true,
+      "after_canary_all_zero": true,
+      "remap_to_new_backing_read_new_magic": "8/8 in each valid round"
+    },
+    "exp2_in_flight_gated_reads": {
+      "valid_rounds": 13,
+      "reads_per_round": 32,
+      "badcb": 0,
+      "other_non_magic_non_zero_values": 0,
+      "cross_owner_contamination": 0
+    }
+  }
+}
