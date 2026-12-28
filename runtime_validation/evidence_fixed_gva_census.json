@@ -1,0 +1,188 @@
+{
+  "platform": "iPhone14,7 (A15 / T8110, d27ap)",
+  "build": "24A437",
+  "sptm": "SPTM-820.0.22",
+  "claims_sptm_bypass": false,
+  "kernel_krw_used_for_fixed_gva_probes": false,
+  "ep11_tlbi": {
+    "function_va": "0xfffffff0270abc74",
+    "carveout_dt_default": 1,
+    "start_va_hex": "0x1000000000",
+    "length_bytes_hex": "0x6000000000",
+    "end_va_exclusive_hex": "0x7000000000",
+    "w3_ep11": 0,
+    "w3_ep7_ep9": 1,
+    "pool_type4_ttbr0_min_hex": "0x1000000000",
+    "pool_type4_ttbr0_max_hex": "0x6fffffffff",
+    "pool_type4_ttbr1_enabled": false
+  },
+  "h_page_geometry": {
+    "flush_base_offset": "0x20",
+    "slot_stride": 24,
+    "slot_count": 65,
+    "powered_off_offset": "0x638"
+  },
+  "h_census_1840": {
+    "snapshots": 1840,
+    "unsafe_krw": 0,
+    "cur_slot_values": {
+      "0xffffffff": 1840
+    },
+    "powered_off_values": {
+      "0": 1840
+    },
+    "b640_values": {
+      "0": 1840
+    },
+    "b648_H1608_values": {
+      "0": 1840
+    },
+    "lock_ap_values": {
+      "0": 1840
+    },
+    "lock_fw_values": {
+      "0": 1838,
+      "1": 2
+    },
+    "flush64_state_values": {
+      "0": 1826,
+      "1": 13,
+      "2": 1
+    },
+    "frames_with_non64_nonzero": 0,
+    "frames_with_dead_tag": 0,
+    "magic_match_all_frames": true
+  },
+  "fixed_gva_probes": {
+    "sel8_in_sz": 256,
+    "sel8_out_sz": 4096,
+    "sel11_required_sout": 1,
+    "fixed_offset_gva_in_inb": 32,
+    "fixed_length_offset_in_inb": 40,
+    "size_offset_in_inb": 72,
+    "mapAtAddressLength_va": "0xfffffff009918d14",
+    "IOGPUMemoryMap_mapAtAddress_va": "0xfffffff00994262c",
+    "IOGPUMemoryMap_vt184_fixed_flag": "map+16 |= 0x40",
+    "results": [
+      {
+        "tag": "P0_base0",
+        "resType": 0,
+        "req_gva": 0,
+        "req_gva_hex": "0x0",
+        "kr": 0,
+        "rid": 1,
+        "ret_gva_hex": "0x1500000000"
+      },
+      {
+        "tag": "P1_fixed_1510G",
+        "resType": 0,
+        "req_gva": 90462748672,
+        "req_gva_hex": "0x1510000000",
+        "kr": 0,
+        "rid": 1,
+        "ret_gva_hex": "0x1510000000",
+        "sel11_kr_mode_1_5_4": [
+          0,
+          0,
+          0
+        ],
+        "sel11_o0_mode_1_5_4": [
+          2,
+          2,
+          2
+        ],
+        "del9_kr": 0
+      },
+      {
+        "tag": "P2_fixed_0x20_0000_0000",
+        "resType": 0,
+        "req_gva": 137438953472,
+        "req_gva_hex": "0x2000000000",
+        "kr": 0,
+        "rid": 1,
+        "ret_gva_hex": "0x2000000000",
+        "del9_kr": 0
+      },
+      {
+        "tag": "P7_res64_A74",
+        "resType": 64,
+        "vsz_hex": "0x40000",
+        "vpsize_hex": "0x4000",
+        "kr": 0,
+        "rid": 1,
+        "ret_gva_hex": "0x1500000000",
+        "sel11_modes_tested": [
+          5,
+          1,
+          6,
+          2
+        ],
+        "sel11_o0_all": 4,
+        "del9_kr": 0
+      }
+    ],
+    "sparse_16": {
+      "base_gva": 206158430208,
+      "base_gva_hex": "0x3000000000",
+      "count": 16,
+      "stride_bytes": 67108864,
+      "stride_mb": 64,
+      "chunk_bytes": 1048576,
+      "chunk_kb": 1024,
+      "ok_create": 16,
+      "fail_create": 0,
+      "map_loop_ms": 2.4,
+      "first_gva_hex": "0x3000000000",
+      "last_gva_hex": "0x303c000000",
+      "unmapped_kr0_count": 16,
+      "unmap_loop_ms": 0.8,
+      "all_del9_ok": true,
+      "ep3_directly_observed": false,
+      "pte_options_class_observed": false
+    }
+  },
+  "res128_probes": {
+    "tested_flags": [
+      0,
+      8192,
+      32768
+    ],
+    "with_real_cpu_or_shmem_fields": true,
+    "ranges_array_count_tested": 1,
+    "returned_kr_hex": "0xe00002be",
+    "sandbox_open_denied": false,
+    "verdict": "factory returned NULL for all tested combinations; not required because resType=0 fixed GVA works"
+  },
+  "cmd3_crosswrite_negative": {
+    "writers_queues": 64,
+    "cmds_per_queue_per_round": 200,
+    "rounds_count": 2,
+    "per_round_writes": 12800,
+    "total_cmd3_writes_both_rounds": 25600,
+    "churn_connections": 80,
+    "rounds": [
+      {
+        "label": "ascending",
+        "set_cnt": 160,
+        "rm_cnt": 158,
+        "exact": 64,
+        "bad": 0,
+        "fire_ok": 64,
+        "fire_bad": 0
+      },
+      {
+        "label": "descending",
+        "set_cnt": 160,
+        "rm_cnt": 160,
+        "exact": 64,
+        "bad": 0,
+        "fire_ok": 64,
+        "fire_bad": 0
+      }
+    ],
+    "task_died": 0,
+    "panics": 0,
+    "build_start": "24A437",
+    "build_end": "24A437"
+  }
+}
