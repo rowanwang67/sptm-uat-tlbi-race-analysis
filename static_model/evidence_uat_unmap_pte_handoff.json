@@ -1,0 +1,335 @@
+{
+  "binary_checks": {
+    "agx_mapInThisGart_loads_vt424_slot_via_mov_x17_0x1a8": true,
+    "agx_mm_init_stores_byte89_w9": true,
+    "agx_mm_init_stores_x4(x22)_to_qword112": true,
+    "agx_remap_table_bytes_match": true,
+    "dt_b3_adds_exactly_3_expected_sgx_props": true,
+    "dt_mode_is_private_1_in_both": true,
+    "span_delta_ep10_is_0_bytes": true,
+    "span_delta_ep11_is_420_bytes": true,
+    "span_delta_ep12_is_0_bytes": true,
+    "span_delta_ep3_is_420_bytes": true,
+    "span_delta_ep4_is_0_bytes": true,
+    "span_delta_ep6_is_0_bytes": true,
+    "span_delta_ep7_is_420_bytes": true,
+    "span_delta_ep8_is_0_bytes": true,
+    "span_delta_ep9_is_424_bytes": true,
+    "sptm27_ep13_immediate_sapt_not_supported_string_ref": true,
+    "sptm27_ep5_existing_pte_line_2398_movz_w9": true,
+    "sptm27_ep5_invalid_line_727_movz_w9": true,
+    "sptm27_ep5_invalid_mask_0x4ac0_movz_w13": true,
+    "sptm27_ep5_table_bytes_match_16_entries": true,
+    "sptm27_ep5_table_ptr_adrp_add_found": true,
+    "sptm27_ep7_contains_line_2729_movz_w9": true,
+    "sptm27_ep9_contains_line_3460_movz_w9": true,
+    "sptm27_ep_table_names_match_official_14": true,
+    "sptm27_uuc_calls_panic_fn_0x270f353c": true,
+    "sptm27_uuc_contains_line_3153_and_3178_movz": true,
+    "sptmb3_table_names_match_official_14": true
+  },
+  "binary_metadata": {
+    "agx": {
+      "agx_binary_file_size": 924952,
+      "agx_binary_sha256": "2cd28a5d86e8f70bd4ad0557f7de4b7388e3625d6c589532ce8f782aed8de850"
+    },
+    "device_tree_d27ap_comparison": {
+      "agx_address_space_mgmt_mode_27_0": 1,
+      "agx_address_space_mgmt_mode_b3": 1,
+      "b3_only_added_sgx_props": [
+        "gmmu-tlbi-verification-bit",
+        "gmmu-tlbi-verification-reg",
+        "verify-gmmu-tlbis-at-sync"
+      ],
+      "issue_gmmu_tlbis_at_retype_present_27_0": false,
+      "issue_gmmu_tlbis_at_retype_present_b3": false,
+      "sgx_non_name_prop_count_27_0": 50,
+      "sgx_non_name_prop_count_b3": 53,
+      "values_b3": {
+        "gmmu-tlbi-verification-bit": 16,
+        "gmmu-tlbi-verification-reg": 8657137720,
+        "verify-gmmu-tlbis-at-sync": 1
+      }
+    },
+    "neighbor_span_byte_deltas_b3_minus_27_checked_endpoints": {
+      "10": 0,
+      "11": 420,
+      "12": 0,
+      "3": 420,
+      "4": 0,
+      "6": 0,
+      "7": 420,
+      "8": 0,
+      "9": 424
+    },
+    "sptm_27_0": {
+      "binary_file_size": 1196064,
+      "binary_sha256": "92f1f932d0a5bc8b2c47c2b7764f319f9575a04ccb387cc70c3a4d28a2f196e8",
+      "ep_span_to_next_endpoint_bytes": {
+        "0": 279208,
+        "1": 968,
+        "10": 892,
+        "11": 1572,
+        "12": 660,
+        "13": 48,
+        "2": 732,
+        "3": 764,
+        "4": 804,
+        "5": 2000,
+        "6": 412,
+        "7": 768,
+        "8": 792,
+        "9": 3192
+      },
+      "table_fn_vas": [
+        "0xfffffff0270aeed4",
+        "0xfffffff0270aeb0c",
+        "0xfffffff0270ae830",
+        "0xfffffff0270ae534",
+        "0xfffffff0270ae210",
+        "0xfffffff0270ada40",
+        "0xfffffff0270ad8a4",
+        "0xfffffff0270ad5a4",
+        "0xfffffff0270ad28c",
+        "0xfffffff0270ac614",
+        "0xfffffff0270ac298",
+        "0xfffffff0270abc74",
+        "0xfffffff0270ab9e0",
+        "0xfffffff0270f317c"
+      ]
+    },
+    "sptm_b3": {
+      "binary_file_size": 1212448,
+      "binary_sha256": "6286607ca0b2d24e7c4f7b3cc0e3e7382df508250c2d1226f973289056640359",
+      "ep_span_to_next_endpoint_bytes": {
+        "0": 280568,
+        "1": 968,
+        "10": 892,
+        "11": 1992,
+        "12": 660,
+        "13": 48,
+        "2": 732,
+        "3": 1184,
+        "4": 804,
+        "5": 2000,
+        "6": 412,
+        "7": 1188,
+        "8": 792,
+        "9": 3616
+      },
+      "table_fn_vas": [
+        "0xfffffff0270af568",
+        "0xfffffff0270af1a0",
+        "0xfffffff0270aeec4",
+        "0xfffffff0270aea24",
+        "0xfffffff0270ae700",
+        "0xfffffff0270adf30",
+        "0xfffffff0270add94",
+        "0xfffffff0270ad8f0",
+        "0xfffffff0270ad5d8",
+        "0xfffffff0270ac7b8",
+        "0xfffffff0270ac43c",
+        "0xfffffff0270abc74",
+        "0xfffffff0270ab9e0",
+        "0xfffffff0270f3d60"
+      ]
+    }
+  },
+  "date": "2026-12-28",
+  "schema": "uat_unmap_pte_handoff_v1",
+  "simulation_checks": {
+    "canonical_set_a_patterns_under_mask_0x30f_are_exactly_5": true,
+    "ep5_options_classification_depends_only_on_mask_0x30f": true,
+    "ep7_bit3_marker_w_set_is_also_exactly_2_3_5_6_7": true,
+    "ep7_bit3_self_marking_causes_second_pass_zero_and_ep9_avoids_3178": true,
+    "ep9_ctx_gt_64_skips_3178_while_ctx_64_checks_it": true,
+    "ep9_invalid_pte_panics_3153": true,
+    "ep9_non_hi_w_set_is_exactly_2_3_5_6_7": true,
+    "mapWithAddress_plain_va_matches_device_log_options_0x308": true,
+    "mapWithAddress_produces_zero_SetA_across_2880_combinations": true,
+    "mask_0x4ac0_exactly_matches_table_ff_indices": true,
+    "nonwindow_mapOptions_0x28000000000_yields_byte88_0x20_options_0x303_SetA": true,
+    "reconstructed_w_equals_table_T_for_all_valid_options": true,
+    "representative_options_classification_table_matches": true,
+    "state_type_codes_documented_values_nonzero_semantics": true,
+    "type_mask_5_admits_types_1_4_rejects_types_2_8": true,
+    "window_byte88_0x30_gives_options_0x3_and_0x20_gives_0x303_setA": true
+  },
+  "simulation_results": {
+    "canonical_setA_patterns_options_mask_0x30f": [
+      "0x2",
+      "0x3",
+      "0x103",
+      "0x202",
+      "0x303"
+    ],
+    "canonical_setB_patterns_options_mask_0x30f_sample": [
+      "0x6",
+      "0x7",
+      "0xa",
+      "0xb",
+      "0xe",
+      "0xf",
+      "0x30b"
+    ],
+    "context_bounds_asymmetry": {
+      "EP10_EP11_accepts_ctx_lt_64_only": true,
+      "EP7_EP9_slot_logic_allows_ctx_le_64_including_64": true
+    },
+    "ep13_behavior": "immediate panic \"SAPT Revocation is not supported (no SAPT).\"",
+    "ep5_invalid_index_mask_hex": "0x4ac0",
+    "ep5_invalid_indices": [
+      6,
+      7,
+      9,
+      11,
+      14
+    ],
+    "ep5_panic_line_existing_valid_pte": 2398,
+    "ep5_panic_line_invalid_options": 727,
+    "ep5_pte_table_16": [
+      0,
+      8,
+      9,
+      10,
+      4,
+      1,
+      255,
+      255,
+      5,
+      255,
+      2,
+      255,
+      6,
+      7,
+      255,
+      3
+    ],
+    "ep7_ep9_shared_w_set": [
+      2,
+      3,
+      5,
+      6,
+      7
+    ],
+    "ep7_panic_line_flush_state_nonzero": 2729,
+    "ep9_panic_line_numbers": {
+      "invalid_pte_low2bits": 3153,
+      "unmarked_setA_attrindx0": 3178
+    },
+    "mapInThisGart_nonwindow_setA_recipe": {
+      "caveat": "static recipe only; user-space selector delivery of bit39/bit41 and mapInThisGart path not yet verified on device",
+      "mapOptions_hex": "0x28000000000",
+      "mapOptions_meaning": "bit39=1 (a7=1 forces v8=1) + bit41=1 (byte88 bit5=1 -> a6=1 skips |8) + bit40=0 (a5=0)",
+      "produced_byte88": "0x20",
+      "produced_options": "0x303",
+      "requires_descriptor_direction_not_2": true
+    },
+    "mapInThisGart_window_examples": [
+      {
+        "byte88": "0x30",
+        "options": "0x3"
+      },
+      {
+        "byte88": "0x20",
+        "options": "0x303"
+      }
+    ],
+    "mapWithAddress_plain_va_example": {
+      "options": "0x308",
+      "va": "0x6fffff8000"
+    },
+    "mapWithAddress_setA_found": false,
+    "options_classification_relevant_mask_hex": "0x30f",
+    "options_representative_table": {
+      "0x0": {
+        "class": "PLAIN_SILENT_CLEAR",
+        "idx10": 0
+      },
+      "0x1": {
+        "class": "PLAIN_SILENT_CLEAR",
+        "idx10": 4
+      },
+      "0x102": {
+        "class": "INVALID_OPTIONS_PANIC_727",
+        "idx10": 9
+      },
+      "0x103": {
+        "class": "SET_A_EP7_marks_bit3_else_EP9_3178",
+        "idx10": 13
+      },
+      "0x108": {
+        "class": "PLAIN_SILENT_CLEAR",
+        "idx10": 1
+      },
+      "0x2": {
+        "class": "SET_A_EP7_marks_bit3_else_EP9_3178",
+        "idx10": 8
+      },
+      "0x202": {
+        "class": "SET_A_EP7_marks_bit3_else_EP9_3178",
+        "idx10": 10
+      },
+      "0x3": {
+        "class": "SET_A_EP7_marks_bit3_else_EP9_3178",
+        "idx10": 12
+      },
+      "0x300": {
+        "class": "PLAIN_SILENT_CLEAR",
+        "idx10": 3
+      },
+      "0x301": {
+        "class": "INVALID_OPTIONS_PANIC_727",
+        "idx10": 7
+      },
+      "0x302": {
+        "class": "INVALID_OPTIONS_PANIC_727",
+        "idx10": 11
+      },
+      "0x303": {
+        "class": "SET_A_EP7_marks_bit3_else_EP9_3178",
+        "idx10": 15
+      },
+      "0x308": {
+        "class": "PLAIN_SILENT_CLEAR",
+        "idx10": 3
+      },
+      "0x30b": {
+        "class": "SET_B_EP9_sets_byte64_flush_check",
+        "idx10": 15
+      },
+      "0x6": {
+        "class": "SET_B_EP9_sets_byte64_flush_check",
+        "idx10": 8
+      },
+      "0x7": {
+        "class": "SET_B_EP9_sets_byte64_flush_check",
+        "idx10": 12
+      },
+      "0xa": {
+        "class": "SET_B_EP9_sets_byte64_flush_check",
+        "idx10": 8
+      },
+      "0xb": {
+        "class": "SET_B_EP9_sets_byte64_flush_check",
+        "idx10": 12
+      }
+    },
+    "state_type_codes": {
+      "bootstrap_global_type2_ctx64_byte0": 2,
+      "bootstrap_global_type8_byte0": 8,
+      "implication": "pooled type=4 state always takes EP7 fast path (state=2, ret 0); window global type=2 (ctx=64) is what writes flush[64].state=1",
+      "pooled_private_mode_byte0": 4,
+      "pooled_shared_mode_byte0": 1,
+      "type_mask_semantics": "type & mask != 0 (mask 5 admits types 1/4, rejects types 2/8)"
+    }
+  },
+  "status": "static machine-code verified; no runtime exploit or cross-owner primitive claimed",
+  "summary": {
+    "all_executed_checks_pass": true,
+    "binary_and_dt_checks_executed": 27,
+    "binary_and_dt_passed": 27,
+    "simulation_passed": 16,
+    "simulation_total": 16
+  }
+}

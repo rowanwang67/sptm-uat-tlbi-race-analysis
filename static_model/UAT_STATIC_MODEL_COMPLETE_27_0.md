@@ -7,6 +7,8 @@
 
 ---
 
+> **后续补充深读（2026-12-28）**：[`UAT_UNMAP_PTE_HANDOFF_AND_OPTIONS.md`](./UAT_UNMAP_PTE_HANDOFF_AND_OPTIONS.md) —— 补充 `EP5` PTE 精确构造公式与 `options` 分类、`EP7`/`EP9` PTE bit 3 自标记（解释同批 VA 重复压测为何恒空转）、`mapOptions` → `doMap options` 参数链（PAC 调用盐追踪）与 `state->type`（`byte0`）初始值来源，附独立标准库复算脚本。
+
 ## 0. 诚实结论：静态推完了什么，还没证明什么
 
 **本次静态已经完成的部分（代码级证据确凿）**：
